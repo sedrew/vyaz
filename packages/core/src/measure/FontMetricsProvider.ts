@@ -119,6 +119,16 @@ export class FontMetricsProvider implements IFontMetricsProvider {
   /** @internal Metrics cache keyed by variantKey_fontSize_mode */
   private metricsCache = new Map<string, FontMetrics>();
 
+  /**
+   * @internal Hot-path memo in front of `metricsCache`: `family\0weight\0style\0mode`
+   * (the caller's spelling, unnormalised) → fontSize → metrics. Dropped
+   * wholesale on any registration or mode change.
+   */
+  private metricsMemo = new Map<string, Map<number, FontMetrics>>();
+
+  /** @internal `_resolveFont` results by `family\0weight\0style`; dropped on registration. */
+  private resolveMemo = new Map<string, { font: FontFace; resolvedWeight: string; resolvedStyle: string } | null>();
+
   /** @internal */
   private mode: 'browser' | 'office' = 'browser';
 
@@ -154,6 +164,7 @@ export class FontMetricsProvider implements IFontMetricsProvider {
   setMode(mode: 'browser' | 'office'): void {
     if (this.mode === mode) return;
     this.mode = mode;
+    this.metricsMemo.clear();
     // Office vs browser only changes ascent/descent — resolved from fontkit
     // OS/2 in getMetrics(). Advance widths (the measure path) are identical in
     // both modes, so no canvas prototype patching is needed.
@@ -218,6 +229,8 @@ export class FontMetricsProvider implements IFontMetricsProvider {
       this.registry.set(family, new Map());
     }
     this.registry.get(family)!.set(vKey, font);
+    this.resolveMemo.clear();
+    this.metricsMemo.clear();
 
     for (const key of this.metricsCache.keys()) {
       if (key.startsWith(family)) {
@@ -281,6 +294,20 @@ export class FontMetricsProvider implements IFontMetricsProvider {
    * Returns { font, resolvedWeight, resolvedStyle } or null.
    */
   private _resolveFont(
+    family: string,
+    weight: string,
+    style: string,
+  ): { font: FontFace; resolvedWeight: string; resolvedStyle: string } | null {
+    const key = family + '\u0000' + weight + '\u0000' + style;
+    let r = this.resolveMemo.get(key);
+    if (r === undefined) {
+      r = this._resolveFontUncached(family, weight, style);
+      this.resolveMemo.set(key, r);
+    }
+    return r;
+  }
+
+  private _resolveFontUncached(
     family: string,
     weight: string,
     style: string,
@@ -379,6 +406,23 @@ export class FontMetricsProvider implements IFontMetricsProvider {
       );
     }
 
+    const memoKey = fontFamily + '\u0000' + weight + '\u0000' + style + '\u0000' + m;
+    let bySize = this.metricsMemo.get(memoKey);
+    const hit = bySize?.get(fontSize);
+    if (hit !== undefined) return hit;
+    const metrics = this._getMetricsUncached(fontFamily, fontSize, weight, style, m);
+    if (bySize === undefined) this.metricsMemo.set(memoKey, (bySize = new Map()));
+    bySize.set(fontSize, metrics);
+    return metrics;
+  }
+
+  private _getMetricsUncached(
+    fontFamily: string,
+    fontSize: number,
+    weight: string,
+    style: string,
+    m: 'browser' | 'office',
+  ): FontMetrics {
     // Check metrics cache first
     const normalisedW = normaliseWeight(weight);
     const metricsKey = `${fontFamily}_${normalisedW}_${style}_${fontSize}_${m}`;
