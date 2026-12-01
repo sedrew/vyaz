@@ -28,7 +28,7 @@ import { splitParagraphAtHardBreaks } from '../compile/ParagraphCompiler.js';
 import type { ParagraphLayoutExtras } from './ParagraphLayoutEngine.js';
 import { exactScaler } from './AutoFitEngine.js';
 import { formatListNumber, defaultBulletChar } from '../utils/list.js';
-import { getMeasureProfile, setMeasureProfile } from '../measure/FontkitMeasureContext.js';
+import { getMeasureProfile, setMeasureProfile, type MeasureProfile } from '../measure/FontkitMeasureContext.js';
 import { fontMetricsProvider } from '../measure/FontMetricsProvider.js';
 
 /**
@@ -228,6 +228,35 @@ const OFFICE_ADVANCE_QUANTUM = 0.125;
  */
 const OFFICE_TEXTBOX_PADDING = 1.0;
 
+/**
+ * The measure profile `runFlow` installs for a layout, one frozen object per
+ * distinct combination: the profile-keyed caches (its key string, the last
+ * shaped-width variant, the unkerned twin) then hit by identity instead of
+ * rebuilding a key on every call.
+ */
+const layoutProfiles = new Map<string, MeasureProfile>();
+function layoutProfile(
+  shape: boolean,
+  kernMinSize: number | undefined,
+  kernRequiresTable: boolean,
+  quantum: number,
+  noOpticalSizing: boolean,
+): MeasureProfile {
+  const key = `${shape ? 1 : 0}|${kernMinSize}|${kernRequiresTable ? 1 : 0}|${quantum}|${noOpticalSizing ? 1 : 0}`;
+  let p = layoutProfiles.get(key);
+  if (p === undefined) {
+    p = Object.freeze({
+      engine: shape ? 'shape' : 'advance',
+      ...(kernMinSize !== undefined ? { kernMinSize } : {}),
+      ...(kernRequiresTable ? { kernRequiresTable: true } : {}),
+      ...(quantum ? { advanceQuantum: quantum } : {}),
+      ...(noOpticalSizing ? { opticalSizing: false } : {}),
+    }) as MeasureProfile;
+    if (layoutProfiles.size < 256) layoutProfiles.set(key, p);
+  }
+  return p;
+}
+
 /** Options for {@link layoutTextFrame}. */
 export interface LayoutOptions {
   /**
@@ -356,13 +385,7 @@ export function runFlow(
     const saved = getMeasureProfile();
     const shapeDefault = options.shaping === undefined;
     const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE : undefined);
-    setMeasureProfile({
-      engine: useShaping ? 'shape' : 'advance',
-      ...(useShaping && kernMinSize !== undefined ? { kernMinSize } : {}),
-      ...(useShaping && shapeDefault && office ? { kernRequiresTable: true } : {}),
-      ...(quantum ? { advanceQuantum: quantum } : {}),
-      ...(noOpticalSizing ? { opticalSizing: false } : {}),
-    });
+    setMeasureProfile(layoutProfile(useShaping, useShaping ? kernMinSize : undefined, useShaping && shapeDefault && office, quantum, noOpticalSizing));
     try {
       return runFlow(frame, { ...options, shaping: false, advanceQuantum: 0, kernMinSize: undefined }, engine);
     } finally {

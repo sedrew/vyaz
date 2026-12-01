@@ -119,10 +119,22 @@ function profileKeyOf(p: MeasureProfile): string {
   return `${widthKey(p)}|${p.opticalSizing === false ? 'N' : ''}\u0001`;
 }
 
+/** Keys of frozen profiles — a frozen profile cannot change under its key. */
+const frozenProfileKeys = new WeakMap<MeasureProfile, string>();
+
 /** Install the measurement profile used by every fontkit-backed measure path. */
 export function setMeasureProfile(next: MeasureProfile): void {
   profile = next;
-  profileKey = profileKeyOf(next);
+  if (Object.isFrozen(next) && (next.features === undefined || Object.isFrozen(next.features))) {
+    let k = frozenProfileKeys.get(next);
+    if (k === undefined) {
+      k = profileKeyOf(next);
+      frozenProfileKeys.set(next, k);
+    }
+    profileKey = k;
+  } else {
+    profileKey = profileKeyOf(next);
+  }
 }
 
 /**
