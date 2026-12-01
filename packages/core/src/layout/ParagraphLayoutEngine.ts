@@ -65,6 +65,22 @@ function glyphCacheKey(
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 /**
+ * Σ of the per-code-point advances {@link ParagraphLayoutEngine.computeGlyphAdvances}
+ * would store — each rounded to Float32 as the array would hold it, summed in
+ * the same order — with no array.
+ */
+function sumAdvancesF32(raw: any, scale: number, fontSize: number, q: number, text: string): number {
+  let total = 0;
+  for (let i = 0; i < text.length; i++) {
+    const codePoint = text.codePointAt(i)!;
+    const advance = codePointAdvance(raw, codePoint);
+    total += Math.fround(advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR);
+    if (codePoint > 0xffff) i++;
+  }
+  return total;
+}
+
+/**
  * Synthetic FontMetrics for an inline-box item, derived from its widget's own
  * `height` (+ `baselineOffset`) instead of any font table — an inline-box has
  * no glyphs, so the carrier run's font metrics say nothing about how tall it
@@ -287,24 +303,19 @@ export class ParagraphLayoutEngine {
       // — the per-code-point advance array can't represent it. Line breaking
       // (pretext measure context) is on the same profile, so the two agree.
       const prof = getMeasureProfile();
-      if (prof.engine === 'shape') {
-        const registered = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
-        if (registered) {
-          const font = sizedFont(registered, fontSize);
-          const scale = fontSize / font.unitsPerEm;
+      const registered = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
+      if (registered) {
+        const font = sizedFont(registered, fontSize);
+        const scale = fontSize / font.unitsPerEm;
+        if (prof.engine === 'shape') {
           return Math.round(measurePx(font._raw, scale, fontSize, text, prof) * 100) / 100;
         }
+        // The sum of `computeGlyphAdvances` (Float32 per code point, 0 in the
+        // low-surrogate slot), without allocating the array.
+        return Math.round(sumAdvancesF32(font._raw, scale, fontSize, prof.advanceQuantum || 0, text) * 100) / 100;
       }
-
-      const key = glyphCacheKey(text, fontSize, fontFamily, fontWeight, fontStyle);
-
-      // Check cache first — same text+font may appear across multiple fragments
-      let advances = glyphCache.get(key);
-      if (!advances) {
-        advances = this.computeGlyphAdvances(text, fontSize, fontFamily, fontWeight, fontStyle);
-        glyphCache.set(key, advances);
-      }
-
+      // unregistered: computeGlyphAdvances throws FontNotFoundError
+      const advances = this.computeGlyphAdvances(text, fontSize, fontFamily, fontWeight, fontStyle);
       let total = 0;
       for (let i = 0; i < advances.length; i++) total += advances[i];
       return Math.round(total * 100) / 100;
