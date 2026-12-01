@@ -26,6 +26,7 @@
 import type { FontFace } from './FontEngine.js';
 import { MISSING_GLYPH_FACTOR, opticalSizeInstance } from './FontEngine.js';
 import { FontNotFoundError } from './FontNotFoundError.js';
+import { advanceTableOf } from './FontTables.js';
 
 // ── Contract ─────────────────────────────────────────────────────────────
 
@@ -429,13 +430,16 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     }
   }
 
+  // Per-code-point advances from the precompiled table (fontkit's own values,
+  // memoised). An unmapped code point would yield `.notdef`, whose box advance
+  // is not what a browser fallback paints: it gets the missing-glyph estimate.
+  const table = advanceTableOf(raw);
+  const missing = fontSize * MISSING_GLYPH_FACTOR;
   let width = 0;
   for (let i = 0; i < text.length; i++) {
     const cp = text.codePointAt(i)!;
-    // `glyphForCodePoint` never returns null — an unmapped code point yields
-    // `.notdef`, whose box advance is not what a browser fallback paints.
-    const advance = raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth : null;
-    width += advance != null ? snap(advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
+    const advance = table.advance(cp);
+    width += advance === advance ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : missing;
     if (cp > 0xffff) i++;
   }
   return width;
