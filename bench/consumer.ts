@@ -16,6 +16,8 @@
  *   rewrap   — an already-prepared ~30-word paragraph at a new width.
  *   tables   — CONSUMER_TABLES small tables (4–8 rows × 3–6 cols) laid out 3×
  *              at different widths.
+ *   fixedtables — the same tables with explicit `columnWidths`.
+ *   shapes   — fontkit layout() calls per deck pass (cold / warm).
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -165,6 +167,21 @@ function tablesPass(salt: string): number {
   return performance.now() - t;
 }
 
+/** Same tables with explicit column widths (a PPTX grid), laid out 3× at different widths. */
+function fixedTablesPass(salt: string): number {
+  const tables = Array.from({ length: TABLES }, (_, i) => {
+    const tb = makeTable(i, salt);
+    return { ...tb, columnWidths: tb.rows[0].cells.map((_, c) => (c === 0 ? 140 : 70)) };
+  });
+  const t = performance.now();
+  for (const tb of tables) {
+    layoutTableFrame(tb, { mode: MODE });
+    layoutTableFrame({ ...tb, width: 500 }, { mode: MODE });
+    layoutTableFrame({ ...tb, width: 380 }, { mode: MODE });
+  }
+  return performance.now() - t;
+}
+
 const minOf = (f: (i: number) => number, n = PASSES) => {
   let m = Infinity;
   for (let i = 0; i < n; i++) m = Math.min(m, f(i));
@@ -217,5 +234,12 @@ if (want('tables')) {
   const warm = minOf(() => tablesPass('warm_'));
   console.log(`  tables cold ${cold.toFixed(1)}ms  (${TABLES} tables × 3 layouts)`);
   console.log(`  tables warm ${warm.toFixed(1)}ms`);
+}
+if (want('fixedtables')) {
+  fixedTablesPass('jit_');
+  const cold = minOf((i) => fixedTablesPass(`c${i}_`));
+  const warm = minOf(() => fixedTablesPass('warm_'));
+  console.log(`  fixed cold  ${cold.toFixed(1)}ms  (same tables, explicit columnWidths)`);
+  console.log(`  fixed warm  ${warm.toFixed(1)}ms`);
 }
 console.log('');
