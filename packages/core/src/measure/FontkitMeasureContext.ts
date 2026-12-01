@@ -24,7 +24,7 @@
  */
 
 import type { FontFace } from './FontEngine.js';
-import { MISSING_GLYPH_FACTOR, opticalSizeInstance } from './FontEngine.js';
+import { MISSING_GLYPH_FACTOR, opticalSizeInstance, codePointAdvance } from './FontEngine.js';
 import { FontNotFoundError } from './FontNotFoundError.js';
 
 // ── Contract ─────────────────────────────────────────────────────────────
@@ -434,7 +434,7 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     const cp = text.codePointAt(i)!;
     // `glyphForCodePoint` never returns null — an unmapped code point yields
     // `.notdef`, whose box advance is not what a browser fallback paints.
-    const advance = raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth : null;
+    const advance = codePointAdvance(raw, cp);
     width += advance != null ? snap(advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
     if (cp > 0xffff) i++;
   }

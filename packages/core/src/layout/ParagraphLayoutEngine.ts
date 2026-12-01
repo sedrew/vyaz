@@ -25,6 +25,7 @@ import { compileParagraph, preservesSpaces, sourceTextOf } from '../compile/Para
 import type { PreparedRichInlineItem } from '../compile/ParagraphCompiler.js';
 import { fontMetricsProvider, MISSING_GLYPH_FACTOR } from '../measure/FontMetricsProvider.js';
 import { FontNotFoundError } from '../measure/FontNotFoundError.js';
+import { codePointAdvance } from '../measure/FontEngine.js';
 import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, sizedFont } from '../measure/FontkitMeasureContext.js';
 import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras } from './PositioningEngine.js';
 import { assignSourceIndices } from '../utils/sourceIndex.js';
@@ -477,9 +478,7 @@ export class ParagraphLayoutEngine {
       // advance has nothing to do with the fallback glyph the browser paints,
       // so the per-glyph `x` would collide with the next character. Reserve
       // the shared estimate instead (see FontEngine `_getGlyph`).
-      const advance = raw.hasGlyphForCodePoint(codePoint)
-        ? raw.glyphForCodePoint(codePoint).advanceWidth
-        : null;
+      const advance = codePointAdvance(raw, codePoint);
       advances[i] = advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
       if (codePoint > 0xffff) i++;
     }
@@ -510,7 +509,7 @@ export class ParagraphLayoutEngine {
     for (let i = 0; i < text.length; i++) {
       const cp = text.codePointAt(i)!;
       const units = cp > 0xffff ? 2 : 1;
-      if (!raw.hasGlyphForCodePoint(cp)) {
+      if (codePointAdvance(raw, cp) === null && !raw.hasGlyphForCodePoint(cp)) {
         const last = ranges && ranges[ranges.length - 1];
         if (last && last.end === i) last.end = i + units;
         else (ranges ??= []).push({ start: i, end: i + units });

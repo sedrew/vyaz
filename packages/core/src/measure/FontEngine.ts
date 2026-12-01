@@ -153,6 +153,61 @@ function _getGlyph(raw: any, codePoint: number): any | null {
   return raw.hasGlyphForCodePoint(codePoint) ? raw.glyphForCodePoint(codePoint) : null;
 }
 
+// ── Code-point advance memo ────────────────────────────────────────────
+//
+// `hasGlyphForCodePoint` + `glyphForCodePoint(cp).advanceWidth` walks fontkit's
+// cmap and hmtx through restructure's LazyArray on every call — the single
+// hottest thing in an `advance`-profile layout. The answer is a pure function
+// of the (immutable) font instance and the code point, so it is memoised per
+// raw font in 256-entry pages: NaN = not looked up yet, −Infinity = the font
+// has no glyph for it (fontkit would hand back `.notdef`).
+
+const PAGE_BITS = 8;
+const PAGE_SIZE = 1 << PAGE_BITS;
+const PAGE_MASK = PAGE_SIZE - 1;
+const _advancePages = new WeakMap<object, Array<Float64Array | undefined>>();
+let _lastAdvanceRaw: object | null = null;
+let _lastAdvancePages: Array<Float64Array | undefined> | null = null;
+
+/**
+ * Advance width (font units) of `codePoint` in the raw fontkit font, or `null`
+ * when the font does not map it — exactly
+ * `raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth ?? null : null`,
+ * memoised.
+ *
+ * @internal
+ */
+export function codePointAdvance(raw: any, codePoint: number): number | null {
+  let pages: Array<Float64Array | undefined>;
+  if (raw === _lastAdvanceRaw) {
+    pages = _lastAdvancePages!;
+  } else {
+    let p = _advancePages.get(raw);
+    if (p === undefined) {
+      p = [];
+      _advancePages.set(raw, p);
+    }
+    pages = p;
+    _lastAdvanceRaw = raw;
+    _lastAdvancePages = p;
+  }
+  const pi = codePoint >>> PAGE_BITS;
+  let page = pages[pi];
+  if (page === undefined) {
+    page = new Float64Array(PAGE_SIZE).fill(NaN);
+    pages[pi] = page;
+  }
+  const slot = codePoint & PAGE_MASK;
+  let v = page[slot];
+  if (v !== v) {
+    // NaN: first lookup
+    const adv = raw.hasGlyphForCodePoint(codePoint) ? raw.glyphForCodePoint(codePoint).advanceWidth : null;
+    v = adv == null ? -Infinity : adv;
+    page[slot] = v;
+  }
+  return v === -Infinity ? null : v;
+}
+
 // ── Public API ─────────────────────────────────────────────────────────
 
 /**
