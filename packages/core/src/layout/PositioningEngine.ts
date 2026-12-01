@@ -800,9 +800,8 @@ export function positionLines(
       }
     }
 
-    const trailingWidth = spans
-      .slice(trailingStartIndex)
-      .reduce((sum, f) => sum + f.width, 0);
+    let trailingWidth = 0;
+    for (let i = trailingStartIndex; i < spans.length; i++) trailingWidth += spans[i].width;
 
     // browser: where spaces collapse (normal / nowrap / pre-line), CSS removes
     // them at the line end altogether — nothing is painted there, no background
@@ -820,7 +819,8 @@ export function positionLines(
     // Use sum of actual span widths instead of ptLine.width, because
     // ptLine.width may not include gapBefore spaces that were split into
     // separate Span (e.g. "AA" + " A" → [AA][ ][A]).
-    const totalSpanWidth = spans.reduce((sum, f) => sum + f.width, 0);
+    let totalSpanWidth = 0;
+    for (let i = 0; i < spans.length; i++) totalSpanWidth += spans[i].width;
     const effectiveLineWidth = totalSpanWidth - trailingWidth;
 
     // ── X positioning ───────────────────────────────
@@ -969,7 +969,11 @@ export function positionLines(
     //   0.75 (PowerPoint's SVG export matches it within 0.1 pt at 150 / 200%).
     // office: the marker does not size the line (a 150 % bullet leaves the
     // line box at 1.2 × the text — PowerPoint, measured).
-    const maxFontSize = spans.reduce((max, f) => (mode === 'office' && f.type === 'marker' ? max : Math.max(max, f.fontMetrics.fontSize)), 0);
+    let maxFontSize = 0;
+    for (let i = 0; i < spans.length; i++) {
+      const f = spans[i];
+      if (!(office && f.type === 'marker')) maxFontSize = Math.max(maxFontSize, f.fontMetrics.fontSize);
+    }
 
     let lineBoxHeight: number;
     let baseline: number;
@@ -1020,22 +1024,40 @@ export function positionLines(
       }
     }
 
-    lines.push({
-      x: round2(lineX),
-      y: round2(currentY),
-      width: round2(lineWidth),
-      // browser: a LayoutUnit multiple (1/64) — exact in a double, and the frame
-      // re-accumulates `y` from it, so 2 dp rounding would drift ~0.005px/line.
-      height: mode === 'browser' ? lineBoxHeight : Math.round(lineBoxHeight * 100) / 100,
-      baseline: Math.round(baseline * 100) / 100,
-      ascent: Math.round(maxAscent * 100) / 100,
-      descent: Math.round(maxDescent * 100) / 100,
-      startIndex: startIdx,
-      endIndex: endIdx,
-      alignment: style.alignment,
-      ...(mode === 'office' && hasDecoration(spans) ? { decorations: officeDecorations(spans, metricsMap(), baseline) } : {}),
-      spans,
-    });
+    // the same object as before, `decorations` (when present) between
+    // `alignment` and `spans` — without spreading a throwaway object per line
+    const lineHeightOut = mode === 'browser' ? lineBoxHeight : Math.round(lineBoxHeight * 100) / 100;
+    const decorations = office && hasDecoration(spans) ? officeDecorations(spans, metricsMap(), baseline) : undefined;
+    lines.push(decorations !== undefined
+      ? {
+        x: round2(lineX),
+        y: round2(currentY),
+        width: round2(lineWidth),
+        // browser: a LayoutUnit multiple (1/64) — exact in a double, and the frame
+        // re-accumulates `y` from it, so 2 dp rounding would drift ~0.005px/line.
+        height: lineHeightOut,
+        baseline: Math.round(baseline * 100) / 100,
+        ascent: Math.round(maxAscent * 100) / 100,
+        descent: Math.round(maxDescent * 100) / 100,
+        startIndex: startIdx,
+        endIndex: endIdx,
+        alignment: style.alignment,
+        decorations,
+        spans,
+      }
+      : {
+        x: round2(lineX),
+        y: round2(currentY),
+        width: round2(lineWidth),
+        height: lineHeightOut,
+        baseline: Math.round(baseline * 100) / 100,
+        ascent: Math.round(maxAscent * 100) / 100,
+        descent: Math.round(maxDescent * 100) / 100,
+        startIndex: startIdx,
+        endIndex: endIdx,
+        alignment: style.alignment,
+        spans,
+      });
 
 
     currentY += lineBoxHeight;

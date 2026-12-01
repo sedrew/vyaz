@@ -475,9 +475,10 @@ function flowLayout(
   // `startAt` 1, 1, 10 → "1. 2. 10."). office: an empty list paragraph draws
   // no marker and is not counted.
   const officeMode = (mode ?? fontMetricsProvider.getMode()) === 'office';
-  const listIndices: (number | undefined)[] = new Array(frame.paragraphs.length).fill(undefined);
-  const listMarkerWidths: (number | undefined)[] = new Array(frame.paragraphs.length).fill(undefined);
-  const listNoMarker: boolean[] = new Array(frame.paragraphs.length).fill(false);
+  // holes read as undefined / not-true: no fill pass per call
+  const listIndices: (number | undefined)[] = new Array(frame.paragraphs.length);
+  const listMarkerWidths: (number | undefined)[] = new Array(frame.paragraphs.length);
+  const listNoMarker: boolean[] = new Array(frame.paragraphs.length);
 
   interface ListCounter { ls: ListStyle; next: number; members: number[] }
   const counters: (ListCounter | undefined)[] = [];
@@ -523,7 +524,7 @@ function flowLayout(
   const allLines: Line[] = [];
   let contentWidth = 0;
 
-  const currentColY: number[] = new Array(colCount).fill(topPad);
+  const currentColY: number[] = colCount === 1 ? [topPad] : new Array(colCount).fill(topPad);
   // Multi-column lines are collected here first (with the extra space that
   // precedes each), then distributed across columns after every paragraph is
   // laid out — so `balance` knows the total height.
@@ -676,7 +677,7 @@ function flowLayout(
           sourceStart: piece.sourceStart,
           endsWithBreak: piece.endsWithBreak,
           justifyLastLine: officeMode && piece.endsWithBreak,
-          noMarker: subIdx > 0 || listNoMarker[i],
+          noMarker: subIdx > 0 || listNoMarker[i] === true,
         },
       );
       if (subResult.warnings) warnings.push(...subResult.warnings);
@@ -818,7 +819,7 @@ function flowLayout(
         },
       };
 
-  return {
+  const result: TextFrameLayoutResult = {
     lines: allLines,
     content: { width: visualContentWidth, height: visualContentHeight },
     textBox,
@@ -832,9 +833,11 @@ function flowLayout(
       vertical: frame.height !== undefined ? 'frame' : 'content',
     },
     writingMode,
-    ...(transform ? { transform } : {}),
-    ...(warnings.length ? { warnings } : {}),
   };
+  // appended in this order, as the conditional spreads they replace did
+  if (transform) result.transform = transform;
+  if (warnings.length) result.warnings = warnings;
+  return result;
 }
 
 // ── Autofit ─────────────────────────────────────────────────────────────
