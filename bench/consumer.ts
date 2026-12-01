@@ -13,6 +13,7 @@
  *              laid out 18× (2 intrinsic, 12 widths, 4 autofit at a height).
  *              Fresh frame objects per call, content repeats across the 18.
  *   unique   — a unique ~30-word paragraph: prepare + layout at 2 widths.
+ *   novel    — the same with words never seen before (shaping not cached).
  *   rewrap   — an already-prepared ~30-word paragraph at a new width.
  *   tables   — CONSUMER_TABLES small tables (4–8 rows × 3–6 cols) laid out 3×
  *              at different widths.
@@ -105,10 +106,19 @@ function deckPass(salt: string): number {
 }
 
 let uniqueCounter = 0;
-function uniquePass(n: number): number {
+// Pseudo-words never seen before (no shaping cache can help): letters drawn at random.
+let novelSeed = 99;
+const novelWord = () => {
+  const n = 2 + ((novelSeed = (novelSeed * 1103515245 + 12345) & 0x7fffffff) % 8);
+  let w = '';
+  for (let k = 0; k < n; k++) w += String.fromCharCode(97 + ((novelSeed = (novelSeed * 1103515245 + 12345) & 0x7fffffff) % 26));
+  return w;
+};
+
+function uniquePass(n: number, novel = false): number {
   const paras = Array.from({ length: n }, (_, i) => {
     seed = i * 31 + 7;
-    return words(30) + ' u' + (uniqueCounter++);
+    return novel ? Array.from({ length: 30 }, novelWord).join(' ') : words(30) + ' u' + (uniqueCounter++);
   });
   const t = performance.now();
   for (const text of paras) {
@@ -222,6 +232,12 @@ if (want('unique')) {
   uniquePass(1500);
   const u = minOf(() => uniquePass(500));
   console.log(`  unique      ${((u * 1000) / 500).toFixed(1)}µs/paragraph (prepare + 2 widths)`);
+}
+if (want('novel')) {
+  // every word new to the process: prepare + 2 widths, shaping included
+  uniquePass(300, true);
+  const u = minOf(() => uniquePass(300, true));
+  console.log(`  novel       ${((u * 1000) / 300).toFixed(1)}µs/paragraph (never-seen words, prepare + 2 widths)`);
 }
 if (want('rewrap')) {
   rewrapPass(30000);
