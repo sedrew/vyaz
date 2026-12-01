@@ -1,0 +1,18 @@
+[package]
+name = "vyaz-kernels"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Experimental WASM kernels for @vyaz/core (line breaking, advance+kerning sum)"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
