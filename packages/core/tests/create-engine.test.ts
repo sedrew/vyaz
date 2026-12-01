@@ -42,3 +42,34 @@ describe('createLayoutEngine', () => {
     expect(span(withoutAdv).glyphAdvances).toBeUndefined();
   });
 });
+
+describe('prepared-line cache reuse', () => {
+  // The cache key is rebuilt only when a paragraph's key inputs change; an
+  // in-place edit of the same objects must still be seen.
+  const fresh = (f: ReturnType<typeof frame>) => createLayoutEngine().layout(JSON.parse(JSON.stringify(f)));
+  const same = (a: unknown, b: unknown) => expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+
+  test('editing a run in place (text, size, spacing, white-space) re-prepares', () => {
+    const engine = createLayoutEngine();
+    const f = frame();
+    const run = f.paragraphs[0].children[0] as any;
+    engine.layout(f);
+    run.text = 'Completely different words here';
+    same(engine.layout(f).lines, fresh(f).lines);
+    run.fontSize = 22;
+    same(engine.layout(f).lines, fresh(f).lines);
+    run.letterSpacing = 2;
+    same(engine.layout(f).lines, fresh(f).lines);
+    f.paragraphs[0].style.whiteSpace = 'pre-wrap';
+    run.text = 'spaces   kept   here';
+    same(engine.layout(f).lines, fresh(f).lines);
+  });
+
+  test('adding a run to the same children array re-prepares', () => {
+    const engine = createLayoutEngine();
+    const f = frame();
+    engine.layout(f);
+    f.paragraphs[0].children.push({ ...(f.paragraphs[0].children[0] as any), text: ' and more' });
+    same(engine.layout(f).lines, fresh(f).lines);
+  });
+});
