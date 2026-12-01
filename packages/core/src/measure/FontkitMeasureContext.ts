@@ -330,36 +330,65 @@ function hasKernTable(raw: any): boolean {
 const SHAPE_CACHE_MAX_ENTRIES = 200_000;
 /** Longer strings are rarely measured twice and would make for heavy keys. */
 const SHAPE_CACHE_MAX_TEXT = 256;
-let shapeCache = new WeakMap<object, Map<string, Map<string, number>>>();
+// font → profile key → size → scale → text → px. Sizes and scales key their
+// maps as numbers (Map's SameValueZero matches the old `${size}|${scale}`
+// string key, -0 / NaN included) — no number-to-string per lookup.
+let shapeCache = new WeakMap<object, Map<string, Map<number, Map<number, Map<string, number>>>>>();
 let shapeCacheSize = 0;
 const widthKeys = new WeakMap<MeasureProfile, string>();
-// The last (font, scale, size, profile) looked up: consecutive calls mostly repeat it.
+// The last two (font, scale, size, profile) looked up: consecutive calls mostly
+// repeat one, and pretext alternates a kerned and an unkerned profile when it
+// probes kerning with the space.
 let lastRaw: unknown = null;
 let lastScale = 0;
 let lastSize = 0;
 let lastProf: MeasureProfile | null = null;
 let lastWidths: Map<string, number> | null = null;
+let prevRaw: unknown = null;
+let prevScale = 0;
+let prevSize = 0;
+let prevProf: MeasureProfile | null = null;
+let prevWidths: Map<string, number> | null = null;
 
 function shapeWidths(raw: object, scale: number, fontSize: number, prof: MeasureProfile): Map<string, number> {
   if (lastWidths !== null && raw === lastRaw && scale === lastScale && fontSize === lastSize && prof === lastProf) {
     return lastWidths;
   }
-  let byVariant = shapeCache.get(raw);
-  if (byVariant === undefined) {
-    byVariant = new Map();
-    shapeCache.set(raw, byVariant);
+  let widths: Map<string, number> | undefined;
+  if (prevWidths !== null && raw === prevRaw && scale === prevScale && fontSize === prevSize && prof === prevProf) {
+    widths = prevWidths;
+  } else {
+    let byProfile = shapeCache.get(raw);
+    if (byProfile === undefined) {
+      byProfile = new Map();
+      shapeCache.set(raw, byProfile);
+    }
+    let pk = widthKeys.get(prof);
+    if (pk === undefined) {
+      pk = widthKey(prof);
+      widthKeys.set(prof, pk);
+    }
+    let bySize = byProfile.get(pk);
+    if (bySize === undefined) {
+      bySize = new Map();
+      byProfile.set(pk, bySize);
+    }
+    let byScale = bySize.get(fontSize);
+    if (byScale === undefined) {
+      byScale = new Map();
+      bySize.set(fontSize, byScale);
+    }
+    widths = byScale.get(scale);
+    if (widths === undefined) {
+      widths = new Map();
+      byScale.set(scale, widths);
+    }
   }
-  let pk = widthKeys.get(prof);
-  if (pk === undefined) {
-    pk = widthKey(prof);
-    widthKeys.set(prof, pk);
-  }
-  const variant = `${pk}|${fontSize}|${scale}`;
-  let widths = byVariant.get(variant);
-  if (widths === undefined) {
-    widths = new Map();
-    byVariant.set(variant, widths);
-  }
+  prevRaw = lastRaw;
+  prevScale = lastScale;
+  prevSize = lastSize;
+  prevProf = lastProf;
+  prevWidths = lastWidths;
   lastRaw = raw;
   lastScale = scale;
   lastSize = fontSize;
@@ -375,6 +404,7 @@ export function clearMeasureCache(): void {
   shapeUnits = new WeakMap();
   shapeUnitsSize = 0;
   lastRaw = lastProf = lastWidths = null;
+  prevRaw = prevProf = prevWidths = null;
 }
 
 /**
@@ -410,6 +440,7 @@ export function measurePx(
       shapeCache = new WeakMap();
       shapeCacheSize = 0;
       lastRaw = lastProf = lastWidths = null;
+      prevRaw = prevProf = prevWidths = null;
       shapeWidths(raw, scale, fontSize, prof).set(text, px);
       shapeCacheSize = 1;
     } else {
