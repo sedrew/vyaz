@@ -403,6 +403,9 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
       bottom: p.pad.bottom + (bw?.bottom ?? 0),
       left: p.pad.left + (bw?.left ?? 0),
     };
+    // Natural widths only size columns: explicit `columnWidths` need none. (A
+    // cell that cannot be laid out still fails below, in the same cell order.)
+    if (table.columnWidths) continue;
     const naturalWidth = isNestedTable(p.cell.content)
       ? layoutTableFrame(p.cell.content, { mode: options.mode, onMissingFont: options.onMissingFont, _depth: depth + 1 }).width
       : layoutTextFrame({ ...p.cell.content, width: undefined, wrap: false }, cellOptions).content.width;
