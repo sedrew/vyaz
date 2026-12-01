@@ -26,7 +26,7 @@ import type { Line, LayoutWarning } from '../types/LayoutTypes.js';
 import { paragraphLayoutEngine, ParagraphLayoutEngine } from './ParagraphLayoutEngine.js';
 import { splitParagraphAtHardBreaks } from '../compile/ParagraphCompiler.js';
 import type { ParagraphLayoutExtras } from './ParagraphLayoutEngine.js';
-import { applyScaleExact } from './AutoFitEngine.js';
+import { exactScaler } from './AutoFitEngine.js';
 import { formatListNumber, defaultBulletChar } from '../utils/list.js';
 import { getMeasureProfile, setMeasureProfile } from '../measure/FontkitMeasureContext.js';
 import { fontMetricsProvider } from '../measure/FontMetricsProvider.js';
@@ -840,13 +840,14 @@ function runAutofit(
   // A smaller run is never wider and never taller (line breaks only merge as the
   // text narrows), so `fits` is monotone in the scale and the largest fitting
   // percent sits at a bisection boundary — seven layout runs, not a hundred.
+  const scaled = exactScaler(frame);
   let lo = minPercent;
   let hi = 100 - AUTOFIT_SCALE_PERCENT_STEP;
   let scale: number | null = null;
   let result: TextFrameLayoutResult | null = null;
   while (lo <= hi) {
     const percent = (lo + hi) >> 1;
-    const r = runFlow(applyScaleExact(frame, percent / 100), base, engine);
+    const r = runFlow(scaled(percent / 100), base, engine);
     if (fits(r)) {
       scale = percent / 100;
       result = r;
@@ -860,6 +861,6 @@ function runAutofit(
     return { ...result, autofit: { scale, clampedToMin: false } };
   }
   // Nothing on the grid fits, down to the floor — report the floor and say so.
-  const floored = runFlow(applyScaleExact(frame, minPercent / 100), base, engine);
+  const floored = runFlow(scaled(minPercent / 100), base, engine);
   return { ...floored, autofit: { scale: minPercent / 100, clampedToMin: true } };
 }
