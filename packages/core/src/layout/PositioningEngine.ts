@@ -452,6 +452,8 @@ export function positionLines(
   listIndex?: number,
   listMarkerWidth?: number,
   extras: PositionExtras = {},
+  /** {@link resolveListMarker} for these same arguments, when the caller has it already. */
+  precomputedMarker?: ListMarkerLayout,
 ): { lines: Line[]; contentWidth: number } {
   const lines: Line[] = [];
   let currentY = startY + style.spaceBefore;
@@ -463,7 +465,7 @@ export function positionLines(
   const {
     isListItem, markerText, markerWidth, markerFontSize, markerFontFamily,
     bulletZoneIndent, effectiveLeftIndent, firstLineMarkerOverflow,
-  } = resolveListMarker(items, style, mode, measureText, listStyle, listIndex, listMarkerWidth, extras);
+  } = precomputedMarker ?? resolveListMarker(items, style, mode, measureText, listStyle, listIndex, listMarkerWidth, extras);
 
   const office = mode === 'office';
   // fontMetricsFn per item, asked once per call rather than once per fragment

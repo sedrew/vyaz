@@ -283,11 +283,6 @@ export class ParagraphLayoutEngine {
       }
     }
 
-    // Per-layout glyph cache: map<text+font+size, Float32Array>
-    // Lives only for the duration of one layout() call.
-    const glyphCache = new Map<string, Float32Array>();
-    // Same lifetime — `null` means "scanned, no misses".
-    const notdefCache = new Map<string, NotdefRange[] | null>();
 
     // Build measureText callback: single fontkit pass, caches advances.
     let lastFamily: string | undefined = '\u0000';
@@ -391,7 +386,8 @@ export class ParagraphLayoutEngine {
       paragraph.style.listStyle,
       effectiveListIndex,
       listMarkerWidth,
-      { ...extras, strut: extras.strut && pretextLines.length === 0 },
+      { justifyLastLine: extras.justifyLastLine, noMarker: extras.noMarker, strut: extras.strut && pretextLines.length === 0 },
+      marker,
     );
 
     // Source indices: spans → their range in the source text; lines tile it.
@@ -410,7 +406,12 @@ export class ParagraphLayoutEngine {
     // path already resolves the same font, and `renderToSVG({ missingGlyph })`
     // needs it. `markMissingGlyphs` requests just the notdef scan for the
     // other presets, without paying for the advance array.
-    if (wantGlyphAdvances || markMissingGlyphs)
+    if (wantGlyphAdvances || markMissingGlyphs) {
+    // Per-layout glyph cache: map<text+font+size, Float32Array>
+    // Lives only for the duration of one layout() call.
+    const glyphCache = new Map<string, Float32Array>();
+    // Same lifetime — `null` means "scanned, no misses".
+    const notdefCache = new Map<string, NotdefRange[] | null>();
     for (const line of lines) {
       for (const span of line.spans) {
         if (span.type !== 'text' || span.text.length === 0 || span.inlineWidget) continue;
@@ -423,9 +424,14 @@ export class ParagraphLayoutEngine {
           // Keep the Float32Array — half the memory of a boxed number[] and no
           // copy. Consumers (SVGRenderer glyph path, interactive.ts) index it
           // directly. Identical text+font spans share one read-only instance.
-          span.glyphAdvances = cached ?? this.computeGlyphAdvances(
-            span.text, span.fontMetrics.fontSize, span.style.fontFamily, weight, style,
-          );
+          if (cached) {
+            span.glyphAdvances = cached;
+          } else {
+            span.glyphAdvances = this.computeGlyphAdvances(
+              span.text, span.fontMetrics.fontSize, span.style.fontFamily, weight, style,
+            );
+            glyphCache.set(key, span.glyphAdvances);
+          }
         }
 
         if (!span.notdefRanges) {
@@ -438,6 +444,7 @@ export class ParagraphLayoutEngine {
           if (ranges) span.notdefRanges = ranges;
         }
       }
+    }
     }
 
     // Phase 6: Compute height
