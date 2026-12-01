@@ -126,6 +126,9 @@ export class FontMetricsProvider implements IFontMetricsProvider {
    */
   private metricsMemo = new Map<string, Map<number, FontMetrics>>();
 
+  /** @internal Bumped on every registration: caches of measured widths compare it. */
+  registryGeneration = 0;
+
   /** @internal `_resolveFont` results by `family\0weight\0style`; dropped on registration. */
   private resolveMemo = new Map<string, { font: FontFace; resolvedWeight: string; resolvedStyle: string } | null>();
 
@@ -231,6 +234,7 @@ export class FontMetricsProvider implements IFontMetricsProvider {
     this.registry.get(family)!.set(vKey, font);
     this.resolveMemo.clear();
     this.metricsMemo.clear();
+    this.registryGeneration++;
 
     for (const key of this.metricsCache.keys()) {
       if (key.startsWith(family)) {

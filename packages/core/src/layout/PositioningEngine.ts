@@ -31,7 +31,31 @@ interface PretextFragment {
   /** Item whose collapsed space `gapBefore` measures, or -1 when no space precedes the fragment. */
   gapItemIndex: number;
   occupiedWidth: number;
+  /** Source range of the fragment in the paragraph text (materialized fragments carry it). */
+  sourceStart?: number;
+  sourceEnd?: number;
 }
+
+/** One fragment's split and measured pieces — see `positionLines`' `pieceCache`. */
+interface PieceWidths {
+  text: string;
+  fontFamily: unknown;
+  fontWeight: unknown;
+  fontStyle: unknown;
+  fontSize: number;
+  letterSpacing: unknown;
+  leadingSpaceChars: number;
+  trimmedEnd: number;
+  remainingText: string;
+  leadingText: string;
+  trailingText: string;
+  leadingWidth: number;
+  trimmedWidth: number;
+  trailingWidth: number;
+}
+
+/** @internal source start → source end → {@link PieceWidths}. */
+export type PieceCache = Map<number, Map<number, PieceWidths>>;
 
 interface PretextLine {
   fragments: PretextFragment[];
@@ -454,6 +478,13 @@ export function positionLines(
   extras: PositionExtras = {},
   /** {@link resolveListMarker} for these same arguments, when the caller has it already. */
   precomputedMarker?: ListMarkerLayout,
+  /**
+   * @internal Piece widths of fragments that split into leading space / text /
+   * trailing space, kept per prepared paragraph by the caller (keyed by the
+   * fragment's source range). Valid only while measuring stays the same: the
+   * caller drops it when fonts are registered; entries check text and font.
+   */
+  pieceCache?: PieceCache,
 ): { lines: Line[]; contentWidth: number } {
   const lines: Line[] = [];
   let currentY = startY + style.spaceBefore;
@@ -575,17 +606,37 @@ export function positionLines(
       // An inline box is a box to pretext, with no text: it stands for U+FFFC,
       // as the run does in the source text.
       const text = md.inlineWidget ? '\uFFFC' : frag.text;
-      // leading / trailing `\s` runs (JS RegExp whitespace)
-      let leadingSpaceChars = 0;
-      while (leadingSpaceChars < text.length && isRegExpSpace(text.charCodeAt(leadingSpaceChars))) leadingSpaceChars++;
-      let trimmedEnd = text.length;
-      if (leadingSpaceChars < text.length) {
-        while (isRegExpSpace(text.charCodeAt(trimmedEnd - 1))) trimmedEnd--;
+      const st = md.style;
+      // The same fragment of the same prepared paragraph, measured before in
+      // the same font: its split and piece widths are known.
+      const pieceKey = pieceCache !== undefined && frag.sourceStart !== undefined && !md.inlineWidget ? frag.sourceStart : -1;
+      let piece: PieceWidths | undefined;
+      if (pieceKey >= 0) {
+        piece = pieceCache!.get(pieceKey)?.get(frag.sourceEnd!);
+        if (piece !== undefined && !(piece.text === text && piece.fontFamily === st.fontFamily && piece.fontWeight === st.fontWeight
+          && piece.fontStyle === st.fontStyle && piece.fontSize === md.effectiveFontSize && piece.letterSpacing === st.letterSpacing)) {
+          piece = undefined;
+        }
+      }
+      let leadingSpaceChars: number;
+      let trimmedEnd: number;
+      if (piece !== undefined) {
+        leadingSpaceChars = piece.leadingSpaceChars;
+        trimmedEnd = piece.trimmedEnd;
+      } else {
+        // leading / trailing `\s` runs (JS RegExp whitespace)
+        leadingSpaceChars = 0;
+        while (leadingSpaceChars < text.length && isRegExpSpace(text.charCodeAt(leadingSpaceChars))) leadingSpaceChars++;
+        trimmedEnd = text.length;
+        if (leadingSpaceChars < text.length) {
+          while (isRegExpSpace(text.charCodeAt(trimmedEnd - 1))) trimmedEnd--;
+        }
       }
       const trailingSpaceChars = text.length - trimmedEnd;
       const remainingText = leadingSpaceChars === 0 && trailingSpaceChars === 0
         ? text
-        : text.slice(leadingSpaceChars, leadingSpaceChars < text.length ? trimmedEnd : leadingSpaceChars);
+        : piece !== undefined ? piece.remainingText
+          : text.slice(leadingSpaceChars, leadingSpaceChars < text.length ? trimmedEnd : leadingSpaceChars);
 
       // Split the pretext fragment into leading-space / trimmed-text /
       // trailing-space pieces and give each a width.
@@ -598,7 +649,6 @@ export function positionLines(
       //    (a leftover from the canvas-vs-fontkit split) is gone.
       // measureText knows no letter-spacing; pretext adds it after every
       // character, so a measured piece gets it back the same way
-      const st = md.style;
       let leadingWidth = 0;
       let trimmedWidth = 0;
       let trailingWidthVal = 0;
@@ -606,6 +656,12 @@ export function positionLines(
       let trailingText = '';
       if (leadingSpaceChars === 0 && trailingSpaceChars === 0) {
         trimmedWidth = textWidth;
+      } else if (piece !== undefined) {
+        leadingText = piece.leadingText;
+        trailingText = piece.trailingText;
+        leadingWidth = piece.leadingWidth;
+        trimmedWidth = piece.trimmedWidth;
+        trailingWidthVal = piece.trailingWidth;
       } else {
         const fsWeight = String(st.fontWeight || 400);
         const fsStyle = st.fontStyle || 'normal';
@@ -621,6 +677,16 @@ export function positionLines(
         if (trailingSpaceChars > 0) {
           trailingText = text.slice(trimmedEnd);
           trailingWidthVal = measureText(trailingText, fontSize, st.fontFamily, fsWeight, fsStyle) + tracking * codePointCount(trailingText, tracking);
+        }
+        if (pieceKey >= 0) {
+          let byEnd = pieceCache!.get(pieceKey);
+          if (byEnd === undefined) pieceCache!.set(pieceKey, (byEnd = new Map()));
+          byEnd.set(frag.sourceEnd!, {
+            text, fontFamily: st.fontFamily, fontWeight: st.fontWeight, fontStyle: st.fontStyle,
+            fontSize: md.effectiveFontSize, letterSpacing: st.letterSpacing,
+            leadingSpaceChars, trimmedEnd, remainingText, leadingText, trailingText,
+            leadingWidth, trimmedWidth, trailingWidth: trailingWidthVal,
+          });
         }
       }
 
