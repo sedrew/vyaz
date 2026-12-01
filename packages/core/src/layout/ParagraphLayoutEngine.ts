@@ -25,7 +25,7 @@ import { compileParagraph, preservesSpaces, sourceTextOf } from '../compile/Para
 import type { PreparedRichInlineItem } from '../compile/ParagraphCompiler.js';
 import { fontMetricsProvider, MISSING_GLYPH_FACTOR } from '../measure/FontMetricsProvider.js';
 import { FontNotFoundError } from '../measure/FontNotFoundError.js';
-import { codePointAdvance } from '../measure/FontEngine.js';
+import { codePointAdvance, type FontFace } from '../measure/FontEngine.js';
 import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, sizedFont } from '../measure/FontkitMeasureContext.js';
 import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras } from './PositioningEngine.js';
 import { assignSourceIndices } from '../utils/sourceIndex.js';
@@ -290,6 +290,10 @@ export class ParagraphLayoutEngine {
     const notdefCache = new Map<string, NotdefRange[] | null>();
 
     // Build measureText callback: single fontkit pass, caches advances.
+    let lastFamily: string | undefined = '\u0000';
+    let lastWeight: string | undefined;
+    let lastStyle: string | undefined;
+    let lastRegistered: FontFace | undefined;
     const measureTextFn = (
       text: string,
       fontSize: number,
@@ -303,7 +307,17 @@ export class ParagraphLayoutEngine {
       // — the per-code-point advance array can't represent it. Line breaking
       // (pretext measure context) is on the same profile, so the two agree.
       const prof = getMeasureProfile();
-      const registered = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
+      // consecutive measurements are mostly in the same font
+      let registered: FontFace | undefined;
+      if (fontFamily === lastFamily && fontWeight === lastWeight && fontStyle === lastStyle) {
+        registered = lastRegistered;
+      } else {
+        registered = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
+        lastFamily = fontFamily;
+        lastWeight = fontWeight;
+        lastStyle = fontStyle;
+        lastRegistered = registered;
+      }
       if (registered) {
         const font = sizedFont(registered, fontSize);
         const scale = fontSize / font.unitsPerEm;
