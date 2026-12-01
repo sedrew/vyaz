@@ -349,6 +349,8 @@ function shapeWidths(raw: object, scale: number, fontSize: number, prof: Measure
 export function clearMeasureCache(): void {
   shapeCache = new WeakMap();
   shapeCacheSize = 0;
+  shapeUnits = new WeakMap();
+  shapeUnitsSize = 0;
   lastRaw = lastProf = lastWidths = null;
 }
 
@@ -381,7 +383,10 @@ export function measurePx(
   if (px === undefined) {
     px = computePx(raw, scale, fontSize, text, prof);
     if (++shapeCacheSize > SHAPE_CACHE_MAX_ENTRIES) {
-      clearMeasureCache();
+      // drop the pixel widths only: the font-unit runs are bounded on their own
+      shapeCache = new WeakMap();
+      shapeCacheSize = 0;
+      lastRaw = lastProf = lastWidths = null;
       shapeWidths(raw, scale, fontSize, prof).set(text, px);
       shapeCacheSize = 1;
     } else {
@@ -391,41 +396,105 @@ export function measurePx(
   return px;
 }
 
+// Shaped glyph runs in font units, font → (features, kern on/off) → text →
+// [base₀, shaped₀, base₁, shaped₁, …] (base NaN for a `.notdef`), or a marker
+// that the run told nothing (every glyph `.notdef`, or the shaper threw).
+// `layout()` takes no size: one run serves every size and advance grid, so an
+// autofit candidate or a new run size re-sums cached advances instead of
+// re-shaping. The pixel sum below is the same arithmetic, in the same order, on
+// the same numbers as summing straight off the fresh run.
+const UNSHAPED: Float64Array = new Float64Array(0);
+const SHAPE_UNITS_MAX_ENTRIES = 100_000;
+let shapeUnits = new WeakMap<object, Map<string, Map<string, Float64Array>>>();
+let shapeUnitsSize = 0;
+const featureKeys = new WeakMap<MeasureProfile, string>();
+
+function featureKeyOf(prof: MeasureProfile): string {
+  let k = featureKeys.get(prof);
+  if (k === undefined) {
+    k = prof.features ? JSON.stringify(prof.features) : '';
+    featureKeys.set(prof, k);
+  }
+  return k;
+}
+
+function shapedUnits(raw: any, text: string, noKern: boolean, prof: MeasureProfile): Float64Array {
+  let byFeatures = shapeUnits.get(raw);
+  if (byFeatures === undefined) {
+    byFeatures = new Map();
+    shapeUnits.set(raw, byFeatures);
+  }
+  const fk = noKern ? featureKeyOf(prof) + '\u0001nk' : featureKeyOf(prof);
+  let runs = byFeatures.get(fk);
+  if (runs === undefined) {
+    runs = new Map();
+    byFeatures.set(fk, runs);
+  }
+  let units = runs.get(text);
+  if (units !== undefined) return units;
+  units = shapeToUnits(raw, text, noKern ? { ...prof.features, kern: false } : prof.features);
+  if (text.length <= SHAPE_CACHE_MAX_TEXT) {
+    if (++shapeUnitsSize > SHAPE_UNITS_MAX_ENTRIES) {
+      shapeUnits = new WeakMap();
+      shapeUnitsSize = 0;
+    } else {
+      runs.set(text, units);
+    }
+  }
+  return units;
+}
+
+function shapeToUnits(raw: any, text: string, features: Record<string, boolean> | undefined): Float64Array {
+  try {
+    const run = raw.layout(text, features);
+    const glyphs = run.glyphs;
+    const positions = run.positions ?? [];
+    // layout() maps missing code points to .notdef (glyph id 0). If every
+    // shaped glyph is .notdef the run told us nothing — the caller falls
+    // through to the per-code-point estimate rather than trusting a box width.
+    if (!(glyphs.length > 0 && glyphs.some((g: any) => g.id !== 0))) return UNSHAPED;
+    const out = new Float64Array(glyphs.length * 2);
+    for (let i = 0; i < glyphs.length; i++) {
+      if (glyphs[i].id === 0) {
+        out[2 * i] = NaN;
+        continue;
+      }
+      const base = glyphs[i].advanceWidth ?? 0;
+      out[2 * i] = base;
+      out[2 * i + 1] = positions[i]?.xAdvance ?? base;
+    }
+    return out;
+  } catch {
+    // Complex-script shaper threw — fall back to the advance sum.
+    return UNSHAPED;
+  }
+}
+
 function computePx(raw: any, scale: number, fontSize: number, text: string, prof: MeasureProfile): number {
   const q = prof.advanceQuantum ? prof.advanceQuantum : 0;
-  const snap = (px: number) => (q ? Math.round(px / q) * q : px);
 
   if (prof.engine === 'shape') {
-    try {
-      const noKern =
-        (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
-        (prof.kernRequiresTable === true && !hasKernTable(raw));
-      const features = noKern ? { ...prof.features, kern: false } : prof.features;
-      const run = raw.layout(text, features);
-      const positions = run.positions ?? [];
+    const noKern =
+      (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
+      (prof.kernRequiresTable === true && !hasKernTable(raw));
+    const units = shapedUnits(raw, text, noKern, prof);
+    if (units !== UNSHAPED) {
       let px = 0;
-      for (let i = 0; i < run.glyphs.length; i++) {
+      for (let i = 0; i < units.length; i += 2) {
+        const base = units[i];
         // A missing code point (.notdef, glyph 0) gets the same estimate as in
         // the per-code-point sum, not the .notdef box advance — or a text with
         // one measures differently whole and in pieces (pretext reads that
         // difference as kerning with the space).
-        if (run.glyphs[i].id === 0) {
+        if (base !== base) {
           px += fontSize * MISSING_GLYPH_FACTOR;
           continue;
         }
-        const base = run.glyphs[i].advanceWidth ?? 0;
-        const shaped = positions[i]?.xAdvance ?? base;
+        const shaped = units[i + 1];
         // grid-snapped base advance + unrounded kerning (xAdvance − advanceWidth)
-        px += q ? snap(base * scale) + (shaped - base) * scale : shaped * scale;
+        px += q ? Math.round((base * scale) / q) * q + (shaped - base) * scale : shaped * scale;
       }
-      // layout() maps missing code points to .notdef (glyph id 0). If every
-      // shaped glyph is .notdef the run told us nothing — fall through to the
-      // per-code-point estimate rather than trusting a box-width advance.
-      if (run.glyphs.length > 0 && run.glyphs.some((g: any) => g.id !== 0)) {
-        return px;
-      }
-    } catch {
-      // Complex-script shaper threw — fall back to the advance sum.
+      return px;
     }
   }
 
@@ -435,7 +504,7 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     // `glyphForCodePoint` never returns null — an unmapped code point yields
     // `.notdef`, whose box advance is not what a browser fallback paints.
     const advance = codePointAdvance(raw, cp);
-    width += advance != null ? snap(advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
+    width += advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
     if (cp > 0xffff) i++;
   }
   return width;
