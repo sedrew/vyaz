@@ -119,37 +119,67 @@ function getFontMetricsForItem(item: PreparedRichInlineItem, mode?: 'browser' | 
 
 // ── ParagraphLayoutEngine ─────────────────────────────────────────────
 
+type PreparedLevels = Map<string, Map<string, Map<string, Map<string, PreparedRichInline>>>>;
+
+/** `mode|overflowWrap|flags` strings, built once per distinct combination. */
+const optionKeys = new Map<string, string[]>();
+
 /**
- * Structural key for the prepared-line cache.
- *
- * Covers exactly the fields that `compileParagraph` + `prepareRichInline`
- * consume (text/shape + resolved font token inputs + letterSpacing), plus the
- * paragraph-level options {@link richInlineOptions} hands `prepareRichInline`.
- * Style that only affects positioning or painting — colour, alignment,
- * line-height, spacing, decoration — is deliberately excluded so an editor
- * re-layout after a colour change still hits the cache. `JSON.stringify(paragraph)`
- * walked the whole tree and busted on every such edit.
+ * The part of the prepared-cache key that is not the items: the layout mode
+ * (it picks super/subscript sizes, already in the items' font tokens, but kept
+ * apart as before) and {@link richInlineOptions} — exactly the options
+ * `prepareRichInline` is handed (`overflowWrap` defaulted to `'normal'` as there).
  */
-function preparedCacheKey(paragraph: Paragraph): string {
-  const c = paragraph.children;
-  let k = (paragraph.style.overflowWrap ?? '') + '|'
-    + (preservesSpaces(paragraph.style.whiteSpace) ? 'P' : '')
-    + (paragraph.style.hyphenBreak === false ? 'H' : '')
-    + (paragraph.style.wordBreak === 'keep-all' ? 'K' : '') + '|';
-  const S ='\u0000';   // field/record separator — never present in a real text run
-  for (let i = 0; i < c.length; i++) {
-    const r = c[i];
-    k += (r.type === 'inline-box' ? 'B' + (r.inlineWidget?.width ?? 0) : 'T' + r.text)
-      + S + (r.fontFamily ?? '')
-      + S + (r.fontSize ?? '')
-      + S + (r.fontWeight ?? '')
-      + S + (r.fontStyle ?? '')
-      + S + (r.letterSpacing ?? 0)
-      + S + (r.script ?? '')
-      + S + (r.textTransform ?? '')
-      + S;
+function preparedOptionsKey(paragraph: Paragraph, mode: string): string {
+  const st = paragraph.style;
+  const ow = st.overflowWrap ?? 'normal';
+  let byFlags = optionKeys.get(ow);
+  if (byFlags === undefined) {
+    byFlags = [];
+    optionKeys.set(ow, byFlags);
+  }
+  const idx = (mode === 'office' ? 8 : mode === 'browser' ? 0 : 16)
+    | (preservesSpaces(st.whiteSpace) ? 4 : 0) | (st.hyphenBreak === false ? 2 : 0) | (st.wordBreak === 'keep-all' ? 1 : 0);
+  let k = idx < 16 ? byFlags[idx] : undefined;
+  if (k === undefined) {
+    k = `${mode}|${ow}|${idx & 4 ? 'P' : ''}${idx & 2 ? 'H' : ''}${idx & 1 ? 'K' : ''}`;
+    if (idx < 16) byFlags[idx] = k;
   }
   return k;
+}
+
+// Output of `preparedKeyOf` (two strings, no tuple allocation per call).
+let keyHead = '';
+let keyTail = '';
+
+/**
+ * The item part of the prepared-cache key, from the compiled items — exactly
+ * what {@link toPretextItems} hands `prepareRichInline` (a box's width; a text
+ * item's text, font token and letter spacing), so it covers everything prepare
+ * reads (text after text-transform, family / weight / style / size after
+ * super- or subscript and font fallback). Style that only affects positioning
+ * or painting — colour, alignment, line-height, spacing, decoration — stays out,
+ * so an editor re-layout after a colour change still hits the cache.
+ *
+ * One text item, the common case, keys as (font token [+ spacing], text) with
+ * no concatenation of the text; anything else as ('', every item serialised).
+ */
+function preparedKeyOf(items: PreparedRichInlineItem[]): void {
+  if (items.length === 1 && !items[0].metadata.inlineWidget) {
+    const it = items[0];
+    keyHead = it.letterSpacing === undefined ? it.font : it.font + '\u0000' + it.letterSpacing;
+    keyTail = it.text;
+    return;
+  }
+  const S = '\u0000';
+  let k = '';
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const iw = it.metadata.inlineWidget;
+    k += iw ? 'B' + iw.width + S : 'T' + it.text + S + it.font + S + (it.letterSpacing ?? '') + S;
+  }
+  keyHead = '';
+  keyTail = k;
 }
 
 /**
@@ -197,14 +227,14 @@ export interface ParagraphLayoutExtras extends PositionExtras {
 
 export class ParagraphLayoutEngine {
   /**
-   * PreparedRichInline by `mode|profileKey` → {@link preparedCacheKey}, in two
-   * generations (an approximate LRU without a delete + re-insert per hit): new
-   * entries and hits from the old generation go to the young one; when the young
-   * one fills half the bound, it becomes the old one and the old one is dropped.
-   * At most `cacheMax` entries in all.
+   * PreparedRichInline by profile key → mode + options → head → tail (see
+   * {@link preparedKeyOf}), in two generations (an approximate LRU without a
+   * delete + re-insert per hit): new entries and hits from the old generation
+   * go to the young one; when the young one fills half the bound, it becomes
+   * the old one and the old one is dropped. At most `cacheMax` entries in all.
    */
-  private young = new Map<string, Map<string, Map<string, PreparedRichInline>>>();
-  private old = new Map<string, Map<string, Map<string, PreparedRichInline>>>();
+  private young: PreparedLevels = new Map();
+  private old: PreparedLevels = new Map();
   private youngSize = 0;
   private readonly half: number;
   private readonly cacheMax: number;
@@ -221,29 +251,31 @@ export class ParagraphLayoutEngine {
     this.youngSize = 0;
   }
 
-  private getPrepared(mode: string, profileKey: string, key: string): PreparedRichInline | undefined {
-    const y = this.young.get(mode)?.get(profileKey)?.get(key);
+  private getPrepared(profileKey: string, opts: string, head: string, tail: string): PreparedRichInline | undefined {
+    const y = this.young.get(profileKey)?.get(opts)?.get(head)?.get(tail);
     if (y !== undefined) return y;
-    const o = this.old.get(mode)?.get(profileKey);
-    const p = o?.get(key);
+    const o = this.old.get(profileKey)?.get(opts)?.get(head);
+    const p = o?.get(tail);
     if (p !== undefined) {
-      o!.delete(key);
-      this.putPrepared(mode, profileKey, key, p);
+      o!.delete(tail);
+      this.putPrepared(profileKey, opts, head, tail, p);
     }
     return p;
   }
 
-  private putPrepared(mode: string, profileKey: string, key: string, p: PreparedRichInline): void {
+  private putPrepared(profileKey: string, opts: string, head: string, tail: string, p: PreparedRichInline): void {
     if (this.youngSize >= this.half) {
       this.old = this.cacheMax === 1 ? new Map() : this.young;
       this.young = new Map();
       this.youngSize = 0;
     }
-    let byProfile = this.young.get(mode);
-    if (byProfile === undefined) this.young.set(mode, (byProfile = new Map()));
-    let m = byProfile.get(profileKey);
-    if (m === undefined) byProfile.set(profileKey, (m = new Map()));
-    m.set(key, p);
+    let byOpts = this.young.get(profileKey);
+    if (byOpts === undefined) this.young.set(profileKey, (byOpts = new Map()));
+    let byHead = byOpts.get(opts);
+    if (byHead === undefined) byOpts.set(opts, (byHead = new Map()));
+    let m = byHead.get(head);
+    if (m === undefined) byHead.set(head, (m = new Map()));
+    m.set(tail, p);
     this.youngSize++;
   }
 
@@ -308,11 +340,14 @@ export class ParagraphLayoutEngine {
     // The measure profile changes fragment widths (kerning / ligatures) and thus
     // line-break points, so it is part of the key.
     const profileKey = getMeasureProfileKey();
-    const cacheKey = preparedCacheKey(paragraph);
-    let prepared = this.getPrepared(renderMode, profileKey, cacheKey);
+    const optsKey = preparedOptionsKey(paragraph, renderMode);
+    preparedKeyOf(items);
+    const head = keyHead;
+    const tail = keyTail;
+    let prepared = this.getPrepared(profileKey, optsKey, head, tail);
     if (prepared === undefined) {
       prepared = prepareRichInline(toPretextItems(items), richInlineOptions(paragraph));
-      this.putPrepared(renderMode, profileKey, cacheKey, prepared);
+      this.putPrepared(profileKey, optsKey, head, tail, prepared);
     }
 
 
