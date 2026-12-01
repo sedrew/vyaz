@@ -405,12 +405,27 @@ export function runFlow(
     const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE : undefined);
     setMeasureProfile(layoutProfile(useShaping, useShaping ? kernMinSize : undefined, useShaping && shapeDefault && office, quantum, noOpticalSizing));
     try {
-      return runFlow(frame, { ...options, shaping: false, advanceQuantum: 0, kernMinSize: undefined }, engine);
+      // The profile is installed: lay out directly (a nested runFlow with the
+      // shaping options cleared would only re-check and skip this block).
+      return flowLayout(frame, options, engine);
     } finally {
       // nothing ran in between that could change `saved`: put its key back as is
       restoreMeasureProfile(saved, savedKey);
     }
   }
+  return flowLayout(frame, options, engine);
+}
+
+/**
+ * {@link runFlow} once autofit and the measure profile are settled. Reads
+ * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont` and
+ * `textBoxPadding` of `options` — never the shaping options.
+ */
+function flowLayout(
+  frame: TextFrame,
+  options: LayoutOptions,
+  engine: ParagraphLayoutEngine,
+): TextFrameLayoutResult {
   const wantGlyphAdvances = options.glyphAdvances === true;
   const markMissingGlyphs = options.markMissingGlyphs === true;
   const mode = options.mode;
