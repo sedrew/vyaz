@@ -10,14 +10,16 @@
  */
 import { describe, test, expect, beforeAll } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { createFontFace, type FontFace } from '../src/measure/FontEngine.js';
 import { measurePx, clearMeasureCache, type MeasureProfile } from '../src/measure/FontkitMeasureContext.js';
 import { setShapeTablesEnabled, shapedWidthFast, shapeScriptTagOf } from '../src/measure/ShapeTables.js';
 
-const FIX = resolve(import.meta.dir, 'fixtures');
-const BENCH_FIX = resolve(import.meta.dir, '../../../bench/fixtures');
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FIX = resolve(HERE, 'fixtures');
+const BENCH_FIX = resolve(HERE, '../../../bench/fixtures');
 
 const fonts: Array<[string, FontFace]> = [];
 
