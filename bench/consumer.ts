@@ -182,14 +182,18 @@ if (want('deck')) {
   const calls = FRAMES * 18;
   console.log(`  deck cold   ${cold.toFixed(1)}ms  (${FRAMES} frames × 18 = ${calls} calls, ${((cold * 1000) / calls).toFixed(1)}µs/call)`);
   console.log(`  deck warm   ${warm.toFixed(1)}ms  (${((warm * 1000) / calls).toFixed(1)}µs/call)`);
+} else if (want('deckwarm')) {
+  // warm only (for profiling the per-call overhead with every cache hot)
+  const warm = minOf(() => deckPass('warm_'));
+  console.log(`  deck warm   ${warm.toFixed(1)}ms  (${((warm * 1000) / (FRAMES * 18)).toFixed(1)}µs/call)`);
 }
 if (want('unique')) {
-  uniquePass(200);
+  uniquePass(1500);
   const u = minOf(() => uniquePass(500));
   console.log(`  unique      ${((u * 1000) / 500).toFixed(1)}µs/paragraph (prepare + 2 widths)`);
 }
 if (want('rewrap')) {
-  rewrapPass(2000);
+  rewrapPass(30000);
   const r = minOf(() => rewrapPass(5000));
   console.log(`  rewrap      ${((r * 1000) / 5000).toFixed(2)}µs/layout`);
 }
