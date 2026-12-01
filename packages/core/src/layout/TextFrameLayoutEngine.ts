@@ -28,7 +28,7 @@ import { splitParagraphAtHardBreaks } from '../compile/ParagraphCompiler.js';
 import type { ParagraphLayoutExtras } from './ParagraphLayoutEngine.js';
 import { exactScaler } from './AutoFitEngine.js';
 import { formatListNumber, defaultBulletChar } from '../utils/list.js';
-import { getMeasureProfile, setMeasureProfile, type MeasureProfile } from '../measure/FontkitMeasureContext.js';
+import { getMeasureProfile, getMeasureProfileKey, setMeasureProfile, restoreMeasureProfile, type MeasureProfile } from '../measure/FontkitMeasureContext.js';
 import { fontMetricsProvider } from '../measure/FontMetricsProvider.js';
 
 /**
@@ -235,7 +235,24 @@ const OFFICE_TEXTBOX_PADDING = 1.0;
  * rebuilding a key on every call.
  */
 const layoutProfiles = new Map<string, MeasureProfile>();
+let lastProfileArgs: [boolean, number | undefined, boolean, number, boolean] | null = null;
+let lastProfile: MeasureProfile | null = null;
 function layoutProfile(
+  shape: boolean,
+  kernMinSize: number | undefined,
+  kernRequiresTable: boolean,
+  quantum: number,
+  noOpticalSizing: boolean,
+): MeasureProfile {
+  const a = lastProfileArgs;
+  if (a !== null && a[0] === shape && Object.is(a[1], kernMinSize) && a[2] === kernRequiresTable && Object.is(a[3], quantum) && a[4] === noOpticalSizing) {
+    return lastProfile!;
+  }
+  lastProfileArgs = [shape, kernMinSize, kernRequiresTable, quantum, noOpticalSizing];
+  lastProfile = layoutProfileByKey(shape, kernMinSize, kernRequiresTable, quantum, noOpticalSizing);
+  return lastProfile;
+}
+function layoutProfileByKey(
   shape: boolean,
   kernMinSize: number | undefined,
   kernRequiresTable: boolean,
@@ -383,13 +400,15 @@ export function runFlow(
   const noOpticalSizing = (options.mode ?? fontMetricsProvider.getMode()) === 'office';
   if (useShaping || quantum || (noOpticalSizing && getMeasureProfile().opticalSizing !== false)) {
     const saved = getMeasureProfile();
+    const savedKey = getMeasureProfileKey();
     const shapeDefault = options.shaping === undefined;
     const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE : undefined);
     setMeasureProfile(layoutProfile(useShaping, useShaping ? kernMinSize : undefined, useShaping && shapeDefault && office, quantum, noOpticalSizing));
     try {
       return runFlow(frame, { ...options, shaping: false, advanceQuantum: 0, kernMinSize: undefined }, engine);
     } finally {
-      setMeasureProfile(saved);
+      // nothing ran in between that could change `saved`: put its key back as is
+      restoreMeasureProfile(saved, savedKey);
     }
   }
   const wantGlyphAdvances = options.glyphAdvances === true;

@@ -125,16 +125,27 @@ const frozenProfileKeys = new WeakMap<MeasureProfile, string>();
 /** Install the measurement profile used by every fontkit-backed measure path. */
 export function setMeasureProfile(next: MeasureProfile): void {
   profile = next;
-  if (Object.isFrozen(next) && (next.features === undefined || Object.isFrozen(next.features))) {
-    let k = frozenProfileKeys.get(next);
-    if (k === undefined) {
-      k = profileKeyOf(next);
-      frozenProfileKeys.set(next, k);
-    }
-    profileKey = k;
+  const known = frozenProfileKeys.get(next);
+  if (known !== undefined) {
+    profileKey = known;
+  } else if (Object.isFrozen(next) && (next.features === undefined || Object.isFrozen(next.features))) {
+    profileKey = profileKeyOf(next);
+    frozenProfileKeys.set(next, profileKey);
   } else {
     profileKey = profileKeyOf(next);
   }
+}
+
+/**
+ * Put back a profile together with the key {@link getMeasureProfileKey} gave
+ * for it, without re-deriving the key — for a caller that saved both and ran
+ * nothing in between that could have changed the profile object.
+ *
+ * @internal
+ */
+export function restoreMeasureProfile(saved: MeasureProfile, savedKey: string): void {
+  profile = saved;
+  profileKey = savedKey;
 }
 
 /**
