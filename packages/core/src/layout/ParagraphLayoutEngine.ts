@@ -196,17 +196,55 @@ export interface ParagraphLayoutExtras extends PositionExtras {
 }
 
 export class ParagraphLayoutEngine {
-  /** LRU (Map insertion order) of PreparedRichInline keyed by {@link preparedCacheKey}. */
-  private preparedCache = new Map<string, PreparedRichInline>();
+  /**
+   * PreparedRichInline by `mode|profileKey` → {@link preparedCacheKey}, in two
+   * generations (an approximate LRU without a delete + re-insert per hit): new
+   * entries and hits from the old generation go to the young one; when the young
+   * one fills half the bound, it becomes the old one and the old one is dropped.
+   * At most `cacheMax` entries in all.
+   */
+  private young = new Map<string, Map<string, Map<string, PreparedRichInline>>>();
+  private old = new Map<string, Map<string, Map<string, PreparedRichInline>>>();
+  private youngSize = 0;
+  private readonly half: number;
   private readonly cacheMax: number;
 
   constructor(cacheMax: number = DEFAULT_PREPARED_CACHE_MAX) {
     this.cacheMax = cacheMax > 0 ? cacheMax : DEFAULT_PREPARED_CACHE_MAX;
+    this.half = Math.max(1, this.cacheMax >> 1);
   }
 
   /** Drop all cached prepared-line data (e.g. on document close). */
   clearCache(): void {
-    this.preparedCache.clear();
+    this.young = new Map();
+    this.old = new Map();
+    this.youngSize = 0;
+  }
+
+  private getPrepared(mode: string, profileKey: string, key: string): PreparedRichInline | undefined {
+    const y = this.young.get(mode)?.get(profileKey)?.get(key);
+    if (y !== undefined) return y;
+    const o = this.old.get(mode)?.get(profileKey);
+    const p = o?.get(key);
+    if (p !== undefined) {
+      o!.delete(key);
+      this.putPrepared(mode, profileKey, key, p);
+    }
+    return p;
+  }
+
+  private putPrepared(mode: string, profileKey: string, key: string, p: PreparedRichInline): void {
+    if (this.youngSize >= this.half) {
+      this.old = this.cacheMax === 1 ? new Map() : this.young;
+      this.young = new Map();
+      this.youngSize = 0;
+    }
+    let byProfile = this.young.get(mode);
+    if (byProfile === undefined) this.young.set(mode, (byProfile = new Map()));
+    let m = byProfile.get(profileKey);
+    if (m === undefined) byProfile.set(profileKey, (m = new Map()));
+    m.set(key, p);
+    this.youngSize++;
   }
 
   /**
@@ -269,18 +307,12 @@ export class ParagraphLayoutEngine {
     // Phase 2: Prepare (cached, bounded LRU keyed on prepare-relevant fields only).
     // The measure profile changes fragment widths (kerning / ligatures) and thus
     // line-break points, so it is part of the key.
-    const cacheKey = `${renderMode}|${getMeasureProfileKey()}${preparedCacheKey(paragraph)}`;
-    let prepared = this.preparedCache.get(cacheKey);
-    if (prepared) {
-      // bump recency
-      this.preparedCache.delete(cacheKey);
-      this.preparedCache.set(cacheKey, prepared);
-    } else {
+    const profileKey = getMeasureProfileKey();
+    const cacheKey = preparedCacheKey(paragraph);
+    let prepared = this.getPrepared(renderMode, profileKey, cacheKey);
+    if (prepared === undefined) {
       prepared = prepareRichInline(toPretextItems(items), richInlineOptions(paragraph));
-      this.preparedCache.set(cacheKey, prepared);
-      if (this.preparedCache.size > this.cacheMax) {
-        this.preparedCache.delete(this.preparedCache.keys().next().value as string);
-      }
+      this.putPrepared(renderMode, profileKey, cacheKey, prepared);
     }
 
 
