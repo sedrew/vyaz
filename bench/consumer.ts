@@ -187,6 +187,20 @@ if (want('deck')) {
   const warm = minOf(() => deckPass('warm_'));
   console.log(`  deck warm   ${warm.toFixed(1)}ms  (${((warm * 1000) / (FRAMES * 18)).toFixed(1)}µs/call)`);
 }
+if (want('shapes')) {
+  // fontkit layout() calls per deck pass — machine-independent: how much
+  // shaping the caches leave (cold = new text, warm = a repeated pass)
+  const proto = Object.getPrototypeOf(fontMetricsProvider.getFont('PT Sans', 'normal', 'normal')!._raw);
+  const orig = proto.layout;
+  let n = 0;
+  proto.layout = function (this: unknown, ...a: unknown[]) { n++; return orig.apply(this, a); };
+  deckPass('shp_');
+  const cold = n;
+  n = 0;
+  deckPass('shp_');
+  console.log(`  deck shapes ${cold} cold / ${n} warm  (fontkit layout() calls per pass)`);
+  proto.layout = orig;
+}
 if (want('unique')) {
   uniquePass(1500);
   const u = minOf(() => uniquePass(500));
