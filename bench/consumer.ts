@@ -6,7 +6,7 @@
  *   bun run bench/consumer.ts
  *   CONSUMER_FRAMES=300 CONSUMER_MODE=browser bun run bench/consumer.ts
  *
- * Scenarios (min of N passes, PT Sans from bench/fixtures, deterministic text
+ * Scenarios (min of N passes; `cold` salts every paragraph so nothing is cached from an earlier pass, PT Sans from bench/fixtures, deterministic text
  * drawn from a lorem vocabulary):
  *
  *   deck     — CONSUMER_FRAMES text frames × 2–5 short paragraphs, each frame
@@ -64,7 +64,7 @@ function makeFrameSpec(f: number, salt: string) {
     for (let r = 0; r < nr; r++) {
       children.push({
         type: 'text',
-        text: (p === 0 && r === 0 ? salt : '') + words(3 + Math.floor(rnd() * 12)) + (r < nr - 1 ? ' ' : ''),
+        text: (r === 0 ? salt : '') + words(3 + Math.floor(rnd() * 12)) + (r < nr - 1 ? ' ' : ''),
         fontFamily: 'PT Sans',
         fontSize: p === 0 && np > 2 ? size + 4 : size,
         fontWeight: r === 1 ? 'bold' : 'normal',
@@ -145,7 +145,7 @@ function makeTable(t: number, salt: string): TableFrame {
           wrap: true,
           paragraphs: [{
             style: { alignment: c === 0 ? 'left' : 'right', lineHeight: 1.0, spaceBefore: 0, spaceAfter: 0 } as any,
-            children: [{ type: 'text', text: (r === 0 && c === 0 ? salt : '') + (c === 0 || r === 0 ? words(1 + Math.floor(rnd() * 4)) : String(Math.floor(rnd() * 100000) / 100)), fontFamily: 'PT Sans', fontSize: 11, fontWeight: r === 0 ? 'bold' : 'normal', color: '#111' } as TextRun],
+            children: [{ type: 'text', text: salt + (c === 0 || r === 0 ? words(1 + Math.floor(rnd() * 4)) : String(Math.floor(rnd() * 100000) / 100)), fontFamily: 'PT Sans', fontSize: 11, fontWeight: r === 0 ? 'bold' : 'normal', color: '#111' } as TextRun],
           }],
         },
       })),
