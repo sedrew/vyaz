@@ -107,11 +107,17 @@ function deckPass(salt: string): number {
 
 let uniqueCounter = 0;
 // Pseudo-words never seen before (no shaping cache can help): letters drawn at random.
-let novelSeed = 99;
+let novelSeed = 0x9e3779b9;
+const xorshift = () => {
+  novelSeed ^= novelSeed << 13;
+  novelSeed ^= novelSeed >>> 17;
+  novelSeed ^= novelSeed << 5;
+  return novelSeed >>> 0;
+};
 const novelWord = () => {
-  const n = 2 + ((novelSeed = (novelSeed * 1103515245 + 12345) & 0x7fffffff) % 8);
+  const n = 3 + (xorshift() % 7);
   let w = '';
-  for (let k = 0; k < n; k++) w += String.fromCharCode(97 + ((novelSeed = (novelSeed * 1103515245 + 12345) & 0x7fffffff) % 26));
+  for (let k = 0; k < n; k++) w += String.fromCharCode(97 + (xorshift() % 26));
   return w;
 };
 
