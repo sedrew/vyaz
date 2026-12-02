@@ -9,7 +9,13 @@
  */
 import type { Line } from '../types/LayoutTypes.js';
 
-const WS = /[ \t\n\r\f]/;
+/**
+ * `/[ \t\n\r\f]/.test(s[i])` without the one-character string and the regex
+ * run per character (this loop walks every source character of every layout).
+ */
+function isWS(c: number): boolean {
+  return c === 32 || c === 9 || c === 10 || c === 13 || c === 12;
+}
 
 /**
  * @param lines — the lines of one line-break-free piece of a paragraph
@@ -40,15 +46,15 @@ export function assignSourceIndices(
       let start = q;
       if (span.text.length > 0) {
         if (span.type === 'space') {
-          if (collapse) while (q < src.length && WS.test(src[q])) q++;
+          if (collapse) while (q < src.length && isWS(src.charCodeAt(q))) q++;
           else q = Math.min(src.length, q + span.text.length);
         } else {
           // whitespace dropped before the span (line start, item boundary)
-          if (collapse && !WS.test(span.text[0])) while (q < src.length && WS.test(src[q])) q++;
+          if (collapse && !isWS(span.text.charCodeAt(0))) while (q < src.length && isWS(src.charCodeAt(q))) q++;
           start = q;
           for (let k = 0; k < span.text.length && q < src.length; k++) {
-            if (collapse && WS.test(span.text[k]) && WS.test(src[q])) {
-              while (q < src.length && WS.test(src[q])) q++;
+            if (collapse && isWS(span.text.charCodeAt(k)) && isWS(src.charCodeAt(q))) {
+              while (q < src.length && isWS(src.charCodeAt(q))) q++;
             } else {
               q++;
             }

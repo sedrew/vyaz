@@ -141,6 +141,8 @@ export type { FontFace } from './measure/FontEngine.js';
 export { createFontFace, getGlyphAdvance, computePixelMetrics, isFontEngineAvailable, shapeRun } from './measure/FontEngine.js';
 export type { ShapedRun, ShapedGlyph } from './measure/FontEngine.js';
 export { setMeasureProfile, getMeasureProfile, measurePx, clearMeasureCache } from './measure/FontkitMeasureContext.js';
+/** @internal Turn the precompiled shape-profile shortcut off (pins the fontkit path in tests and benches). */
+export { setShapeTablesEnabled } from './measure/ShapeTables.js';
 export type { MeasureProfile } from './measure/FontkitMeasureContext.js';
 
 // ── Font metrics — stable ──────────────────────────────────────────────

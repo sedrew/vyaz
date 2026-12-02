@@ -16,6 +16,8 @@
     "bench:tables": "bun run bench/table-throughput.ts",
     "bench:resize": "bun run bench/resize.ts",
     "bench:office": "bun run bench/office.ts",
+    "bench:consumer": "bun run bench/consumer.ts",
+    "bench:kernels": "bun run bench/kernels.ts",
     "bench:satori": "bun run bench/vs-satori.ts",
     "bench:textkit": "bun run bench/vs-textkit.ts",
     "docs:dev": "cd docs && bunx vitepress dev",

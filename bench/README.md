@@ -54,6 +54,32 @@ pass (prepare-cache miss) over a shared vocabulary, `warm` repeats the same
 frames. Both depend on shaped widths surviving between calls; re-run after any
 change to `measurePx`, the measure profile, or the pretext cache keying.
 
+## Consumer-shaped deck
+
+```bash
+bun run bench:consumer                                   # office + browser
+CONSUMER_FRAMES=900 CONSUMER_REPS=18 CONSUMER_MODE=office bun run bench:consumer
+```
+
+`consumer.ts` mirrors a pptx export: ~900 small PT Sans frames (2–5 short
+paragraphs, mixed sizes, a bold run) each laid out 18× at varying widths
+(`deck warm` — same paragraph objects; `deck fresh-text` — new text per
+pass), plus a unique ~30-word paragraph prepared and laid out at two widths
+(`unique-para`, µs per paragraph). PT Sans has a `kern` table, so office mode
+kerns it from 12pt.
+
+## JS vs WASM kernels
+
+```bash
+bun run bench:kernels
+```
+
+`kernels.ts` compares the experimental WASM kernels in
+`experiments/wasm-kernels/` (greedy line breaking, advance + kerning sum)
+with their line-for-line JS mirrors, including the JS↔WASM boundary and the
+cost of copying inputs into linear memory. See that folder's README for the
+numbers and why they are not wired in.
+
 ## Resize
 
 ```bash

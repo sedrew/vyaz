@@ -26,6 +26,8 @@
 import type { FontFace } from './FontEngine.js';
 import { MISSING_GLYPH_FACTOR, opticalSizeInstance } from './FontEngine.js';
 import { FontNotFoundError } from './FontNotFoundError.js';
+import { advanceTableOf } from './FontTables.js';
+import { shapedWidthFast } from './ShapeTables.js';
 
 // ── Contract ─────────────────────────────────────────────────────────────
 
@@ -372,14 +374,13 @@ export function measurePx(
   prof: MeasureProfile = profile,
 ): number {
   if (!text) return 0;
-  // The advance sum is a table lookup per code point; only `layout()` is worth a cache.
-  if (prof.engine !== 'shape' || text.length > SHAPE_CACHE_MAX_TEXT) {
-    return computePx(raw, scale, fontSize, text, prof);
-  }
+  // The advance sum is a table lookup per code point; only shaping is worth a cache.
+  if (prof.engine !== 'shape') return computePx(raw, scale, fontSize, text, prof);
+  if (text.length > SHAPE_CACHE_MAX_TEXT) return shapePx(raw, scale, fontSize, text, prof);
   const widths = shapeWidths(raw, scale, fontSize, prof);
   let px = widths.get(text);
   if (px === undefined) {
-    px = computePx(raw, scale, fontSize, text, prof);
+    px = shapePx(raw, scale, fontSize, text, prof);
     if (++shapeCacheSize > SHAPE_CACHE_MAX_ENTRIES) {
       clearMeasureCache();
       shapeWidths(raw, scale, fontSize, prof).set(text, px);
@@ -391,15 +392,37 @@ export function measurePx(
   return px;
 }
 
+/**
+ * `shape`-profile width: the precompiled shortcut when no GSUB and only pair
+ * kerning touch the run (a table sum, identical to fontkit's — see
+ * ShapeTables.ts), else fontkit `layout()`.
+ */
+function shapePx(raw: any, scale: number, fontSize: number, text: string, prof: MeasureProfile): number {
+  const noKern = shapeNoKern(raw, fontSize, prof);
+  let fk = featureKeys.get(prof);
+  if (fk === undefined) {
+    fk = prof.features ? JSON.stringify(prof.features) : '';
+    featureKeys.set(prof, fk);
+  }
+  const fast = shapedWidthFast(raw, scale, prof.advanceQuantum || 0, text, (noKern ? 'n' : 'k') + fk, prof.features, noKern);
+  return fast === fast ? fast : computePx(raw, scale, fontSize, text, prof);
+}
+
+const featureKeys = new WeakMap<MeasureProfile, string>();
+
+/** Whether the `shape` profile shapes this font at this size with kerning off. */
+function shapeNoKern(raw: any, fontSize: number, prof: MeasureProfile): boolean {
+  return (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
+    (prof.kernRequiresTable === true && !hasKernTable(raw));
+}
+
 function computePx(raw: any, scale: number, fontSize: number, text: string, prof: MeasureProfile): number {
   const q = prof.advanceQuantum ? prof.advanceQuantum : 0;
   const snap = (px: number) => (q ? Math.round(px / q) * q : px);
 
   if (prof.engine === 'shape') {
     try {
-      const noKern =
-        (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
-        (prof.kernRequiresTable === true && !hasKernTable(raw));
+      const noKern = shapeNoKern(raw, fontSize, prof);
       const features = noKern ? { ...prof.features, kern: false } : prof.features;
       const run = raw.layout(text, features);
       const positions = run.positions ?? [];
@@ -429,13 +452,16 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     }
   }
 
+  // Per-code-point advances from the precompiled table (fontkit's own values,
+  // memoised). An unmapped code point would yield `.notdef`, whose box advance
+  // is not what a browser fallback paints: it gets the missing-glyph estimate.
+  const table = advanceTableOf(raw);
+  const missing = fontSize * MISSING_GLYPH_FACTOR;
   let width = 0;
   for (let i = 0; i < text.length; i++) {
     const cp = text.codePointAt(i)!;
-    // `glyphForCodePoint` never returns null — an unmapped code point yields
-    // `.notdef`, whose box advance is not what a browser fallback paints.
-    const advance = raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth : null;
-    width += advance != null ? snap(advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
+    const advance = table.advance(cp);
+    width += advance === advance ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : missing;
     if (cp > 0xffff) i++;
   }
   return width;

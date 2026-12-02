@@ -49,6 +49,9 @@ const WEIGHT_TO_NUM: Record<string, string> = {
 
 /** Normalise weight to a numeric string ("400", "700", etc.). */
 function normaliseWeight(weight: string): string {
+  // numeric ("400", "700") — the hot case: no lower-casing allocation
+  const c = weight.charCodeAt(0);
+  if (c >= 48 && c <= 57) return weight;
   const lower = weight.toLowerCase();
   const mapped = WEIGHT_TO_NUM[lower];
   if (mapped) return mapped;
@@ -119,6 +122,20 @@ export class FontMetricsProvider implements IFontMetricsProvider {
   /** @internal Metrics cache keyed by variantKey_fontSize_mode */
   private metricsCache = new Map<string, FontMetrics>();
 
+  /**
+   * @internal `_resolveFont` results by requested (family, weight, style):
+   * measuring resolves the same handful of requests for every piece of text.
+   * Cleared whenever the registry changes.
+   */
+  private resolveCache = new Map<string, Map<string, Map<string, { font: FontFace; resolvedWeight: string; resolvedStyle: string } | null>>>();
+
+  /**
+   * @internal `getMetrics` results by family → weight → style → mode → size,
+   * as requested (no key string is built on a hit). A front for `metricsCache`;
+   * cleared whenever that is.
+   */
+  private metricsFront = new Map<string, Map<string, Map<string, Map<string, Map<number, FontMetrics>>>>>();
+
   /** @internal */
   private mode: 'browser' | 'office' = 'browser';
 
@@ -154,6 +171,7 @@ export class FontMetricsProvider implements IFontMetricsProvider {
   setMode(mode: 'browser' | 'office'): void {
     if (this.mode === mode) return;
     this.mode = mode;
+    this.metricsFront.clear();
     // Office vs browser only changes ascent/descent — resolved from fontkit
     // OS/2 in getMetrics(). Advance widths (the measure path) are identical in
     // both modes, so no canvas prototype patching is needed.
@@ -218,6 +236,8 @@ export class FontMetricsProvider implements IFontMetricsProvider {
       this.registry.set(family, new Map());
     }
     this.registry.get(family)!.set(vKey, font);
+    this.resolveCache.clear();
+    this.metricsFront.clear();
 
     for (const key of this.metricsCache.keys()) {
       if (key.startsWith(family)) {
@@ -281,6 +301,23 @@ export class FontMetricsProvider implements IFontMetricsProvider {
    * Returns { font, resolvedWeight, resolvedStyle } or null.
    */
   private _resolveFont(
+    family: string,
+    weight: string,
+    style: string,
+  ): { font: FontFace; resolvedWeight: string; resolvedStyle: string } | null {
+    let byWeight = this.resolveCache.get(family);
+    if (byWeight === undefined) this.resolveCache.set(family, (byWeight = new Map()));
+    let byStyle = byWeight.get(weight);
+    if (byStyle === undefined) byWeight.set(weight, (byStyle = new Map()));
+    let hit = byStyle.get(style);
+    if (hit === undefined) {
+      hit = this._resolveFontUncached(family, weight, style);
+      byStyle.set(style, hit);
+    }
+    return hit;
+  }
+
+  private _resolveFontUncached(
     family: string,
     weight: string,
     style: string,
@@ -379,6 +416,29 @@ export class FontMetricsProvider implements IFontMetricsProvider {
       );
     }
 
+    // Front cache: nested maps on the request as given, no key string on a hit
+    let fb = this.metricsFront.get(fontFamily);
+    if (fb === undefined) this.metricsFront.set(fontFamily, (fb = new Map()));
+    let fw = fb.get(weight);
+    if (fw === undefined) fb.set(weight, (fw = new Map()));
+    let fs = fw.get(style);
+    if (fs === undefined) fw.set(style, (fs = new Map()));
+    let fm = fs.get(m);
+    if (fm === undefined) fs.set(m, (fm = new Map()));
+    const front = fm.get(fontSize);
+    if (front !== undefined) return front;
+    const metrics = this._getMetrics(fontFamily, fontSize, weight, style, m);
+    fm.set(fontSize, metrics);
+    return metrics;
+  }
+
+  private _getMetrics(
+    fontFamily: string,
+    fontSize: number,
+    weight: string,
+    style: string,
+    m: 'browser' | 'office',
+  ): FontMetrics {
     // Check metrics cache first
     const normalisedW = normaliseWeight(weight);
     const metricsKey = `${fontFamily}_${normalisedW}_${style}_${fontSize}_${m}`;

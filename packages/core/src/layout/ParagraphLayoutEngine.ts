@@ -28,6 +28,7 @@ import { FontNotFoundError } from '../measure/FontNotFoundError.js';
 import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, sizedFont } from '../measure/FontkitMeasureContext.js';
 import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras } from './PositioningEngine.js';
 import { assignSourceIndices } from '../utils/sourceIndex.js';
+import { advanceTableOf } from '../measure/FontTables.js';
 import { resolveFontFamily, type OnMissingFont } from './resolve-font.js';
 import type { LayoutWarning } from '../types/LayoutTypes.js';
 
@@ -470,17 +471,16 @@ export class ParagraphLayoutEngine {
     const advances = new Float32Array(text.length);
     const q = getMeasureProfile().advanceQuantum || 0;
 
-    const raw = font._raw;
+    const table = advanceTableOf(font._raw);
     for (let i = 0; i < text.length; i++) {
       const codePoint = text.codePointAt(i)!;
-      // `glyphForCodePoint` maps an unmapped code point to `.notdef`; its box
-      // advance has nothing to do with the fallback glyph the browser paints,
-      // so the per-glyph `x` would collide with the next character. Reserve
-      // the shared estimate instead (see FontEngine `_getGlyph`).
-      const advance = raw.hasGlyphForCodePoint(codePoint)
-        ? raw.glyphForCodePoint(codePoint).advanceWidth
-        : null;
-      advances[i] = advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
+      // An unmapped code point would map to `.notdef`; its box advance has
+      // nothing to do with the fallback glyph the browser paints, so the
+      // per-glyph `x` would collide with the next character. Reserve the
+      // shared estimate instead (see FontEngine `_getGlyph`). The table is
+      // fontkit's own advances, memoised (`NaN` = no glyph).
+      const advance = table.advance(codePoint);
+      advances[i] = advance === advance ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
       if (codePoint > 0xffff) i++;
     }
 
@@ -504,13 +504,13 @@ export class ParagraphLayoutEngine {
   ): NotdefRange[] | undefined {
     const font = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
     if (!font) return undefined;
-    const raw = font._raw;
+    const table = advanceTableOf(font._raw);
 
     let ranges: NotdefRange[] | undefined;
     for (let i = 0; i < text.length; i++) {
       const cp = text.codePointAt(i)!;
       const units = cp > 0xffff ? 2 : 1;
-      if (!raw.hasGlyphForCodePoint(cp)) {
+      if (!table.has(cp)) {
         const last = ranges && ranges[ranges.length - 1];
         if (last && last.end === i) last.end = i + units;
         else (ranges ??= []).push({ start: i, end: i + units });

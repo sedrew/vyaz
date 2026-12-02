@@ -6,9 +6,9 @@
  * must survive that round trip (no re-shaping the same word per text box) and
  * must never be served to a layout running under a different profile.
  */
-import { describe, test, expect, beforeAll } from 'bun:test';
+import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import { registerFixtureFonts } from './helpers.ts';
-import { layoutTextFrame, fontMetricsProvider, measurePx, clearMeasureCache } from '@vyaz/core';
+import { layoutTextFrame, fontMetricsProvider, measurePx, clearMeasureCache, setShapeTablesEnabled } from '@vyaz/core';
 import type { MeasureProfile } from '../src/measure/FontkitMeasureContext.js';
 import type { LayoutOptions } from '../src/layout/TextFrameLayoutEngine.js';
 
@@ -51,6 +51,10 @@ const widths = (text: string, options: LayoutOptions) =>
   layoutTextFrame(frame(text), options).lines.map((l) => l.spans.map((s) => s.width));
 
 describe('measurePx shaped-width cache', () => {
+  // These pin the cache of fontkit `layout()` results; this text would otherwise
+  // take the precompiled shortcut (ShapeTables.ts) and never shape at all.
+  beforeAll(() => setShapeTablesEnabled(false));
+  afterAll(() => setShapeTablesEnabled(true));
   const shape: MeasureProfile = { engine: 'shape' };
   const noKern: MeasureProfile = { engine: 'shape', features: { kern: false } };
 
