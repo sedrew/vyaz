@@ -235,6 +235,21 @@ export function splitParagraphAtHardBreaks(paragraph: Paragraph): HardBreakPiece
   if (ws !== 'pre-line' && ws !== 'pre' && ws !== 'pre-wrap') {
     return [{ paragraph, sourceStart: 0, sourceTexts: paragraph.children.map(sourceTextOf), endsWithBreak: false }];
   }
+  // No `\n` anywhere (the common `pre-wrap` paragraph, office's default): one
+  // piece, the runs as they are — when nothing below would change one (no empty
+  // run to drop, no text transform, no `pre-line` collapsing to apply).
+  if (ws !== 'pre-line' && paragraph.children.length > 0) {
+    let plain = true;
+    for (const run of paragraph.children) {
+      if (run.type !== 'inline-box' && (run.text.length === 0 || run.textTransform !== undefined || run.text.includes('\n'))) {
+        plain = false;
+        break;
+      }
+    }
+    if (plain) {
+      return [{ paragraph, sourceStart: 0, sourceTexts: paragraph.children.map(sourceTextOf), endsWithBreak: false }];
+    }
+  }
 
   const pieces: HardBreakPiece[] = [];
   let runs: TextRun[] = [];

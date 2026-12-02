@@ -26,9 +26,9 @@ import type { Line, LayoutWarning } from '../types/LayoutTypes.js';
 import { paragraphLayoutEngine, ParagraphLayoutEngine } from './ParagraphLayoutEngine.js';
 import { splitParagraphAtHardBreaks } from '../compile/ParagraphCompiler.js';
 import type { ParagraphLayoutExtras } from './ParagraphLayoutEngine.js';
-import { applyScaleExact } from './AutoFitEngine.js';
+import { exactScaler } from './AutoFitEngine.js';
 import { formatListNumber, defaultBulletChar } from '../utils/list.js';
-import { getMeasureProfile, setMeasureProfile } from '../measure/FontkitMeasureContext.js';
+import { getMeasureProfile, getMeasureProfileKey, setMeasureProfile, restoreMeasureProfile, type MeasureProfile } from '../measure/FontkitMeasureContext.js';
 import { fontMetricsProvider } from '../measure/FontMetricsProvider.js';
 
 /**
@@ -228,6 +228,52 @@ const OFFICE_ADVANCE_QUANTUM = 0.125;
  */
 const OFFICE_TEXTBOX_PADDING = 1.0;
 
+/**
+ * The measure profile `runFlow` installs for a layout, one frozen object per
+ * distinct combination: the profile-keyed caches (its key string, the last
+ * shaped-width variant, the unkerned twin) then hit by identity instead of
+ * rebuilding a key on every call.
+ */
+const layoutProfiles = new Map<string, MeasureProfile>();
+let lastProfileArgs: [boolean, number | undefined, boolean, number, boolean] | null = null;
+let lastProfile: MeasureProfile | null = null;
+function layoutProfile(
+  shape: boolean,
+  kernMinSize: number | undefined,
+  kernRequiresTable: boolean,
+  quantum: number,
+  noOpticalSizing: boolean,
+): MeasureProfile {
+  const a = lastProfileArgs;
+  if (a !== null && a[0] === shape && Object.is(a[1], kernMinSize) && a[2] === kernRequiresTable && Object.is(a[3], quantum) && a[4] === noOpticalSizing) {
+    return lastProfile!;
+  }
+  lastProfileArgs = [shape, kernMinSize, kernRequiresTable, quantum, noOpticalSizing];
+  lastProfile = layoutProfileByKey(shape, kernMinSize, kernRequiresTable, quantum, noOpticalSizing);
+  return lastProfile;
+}
+function layoutProfileByKey(
+  shape: boolean,
+  kernMinSize: number | undefined,
+  kernRequiresTable: boolean,
+  quantum: number,
+  noOpticalSizing: boolean,
+): MeasureProfile {
+  const key = `${shape ? 1 : 0}|${kernMinSize}|${kernRequiresTable ? 1 : 0}|${quantum}|${noOpticalSizing ? 1 : 0}`;
+  let p = layoutProfiles.get(key);
+  if (p === undefined) {
+    p = Object.freeze({
+      engine: shape ? 'shape' : 'advance',
+      ...(kernMinSize !== undefined ? { kernMinSize } : {}),
+      ...(kernRequiresTable ? { kernRequiresTable: true } : {}),
+      ...(quantum ? { advanceQuantum: quantum } : {}),
+      ...(noOpticalSizing ? { opticalSizing: false } : {}),
+    }) as MeasureProfile;
+    if (layoutProfiles.size < 256) layoutProfiles.set(key, p);
+  }
+  return p;
+}
+
 /** Options for {@link layoutTextFrame}. */
 export interface LayoutOptions {
   /**
@@ -354,21 +400,32 @@ export function runFlow(
   const noOpticalSizing = (options.mode ?? fontMetricsProvider.getMode()) === 'office';
   if (useShaping || quantum || (noOpticalSizing && getMeasureProfile().opticalSizing !== false)) {
     const saved = getMeasureProfile();
+    const savedKey = getMeasureProfileKey();
     const shapeDefault = options.shaping === undefined;
     const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE : undefined);
-    setMeasureProfile({
-      engine: useShaping ? 'shape' : 'advance',
-      ...(useShaping && kernMinSize !== undefined ? { kernMinSize } : {}),
-      ...(useShaping && shapeDefault && office ? { kernRequiresTable: true } : {}),
-      ...(quantum ? { advanceQuantum: quantum } : {}),
-      ...(noOpticalSizing ? { opticalSizing: false } : {}),
-    });
+    setMeasureProfile(layoutProfile(useShaping, useShaping ? kernMinSize : undefined, useShaping && shapeDefault && office, quantum, noOpticalSizing));
     try {
-      return runFlow(frame, { ...options, shaping: false, advanceQuantum: 0, kernMinSize: undefined }, engine);
+      // The profile is installed: lay out directly (a nested runFlow with the
+      // shaping options cleared would only re-check and skip this block).
+      return flowLayout(frame, options, engine);
     } finally {
-      setMeasureProfile(saved);
+      // nothing ran in between that could change `saved`: put its key back as is
+      restoreMeasureProfile(saved, savedKey);
     }
   }
+  return flowLayout(frame, options, engine);
+}
+
+/**
+ * {@link runFlow} once autofit and the measure profile are settled. Reads
+ * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont` and
+ * `textBoxPadding` of `options` — never the shaping options.
+ */
+function flowLayout(
+  frame: TextFrame,
+  options: LayoutOptions,
+  engine: ParagraphLayoutEngine,
+): TextFrameLayoutResult {
   const wantGlyphAdvances = options.glyphAdvances === true;
   const markMissingGlyphs = options.markMissingGlyphs === true;
   const mode = options.mode;
@@ -418,9 +475,10 @@ export function runFlow(
   // `startAt` 1, 1, 10 → "1. 2. 10."). office: an empty list paragraph draws
   // no marker and is not counted.
   const officeMode = (mode ?? fontMetricsProvider.getMode()) === 'office';
-  const listIndices: (number | undefined)[] = new Array(frame.paragraphs.length).fill(undefined);
-  const listMarkerWidths: (number | undefined)[] = new Array(frame.paragraphs.length).fill(undefined);
-  const listNoMarker: boolean[] = new Array(frame.paragraphs.length).fill(false);
+  // holes read as undefined / not-true: no fill pass per call
+  const listIndices: (number | undefined)[] = new Array(frame.paragraphs.length);
+  const listMarkerWidths: (number | undefined)[] = new Array(frame.paragraphs.length);
+  const listNoMarker: boolean[] = new Array(frame.paragraphs.length);
 
   interface ListCounter { ls: ListStyle; next: number; members: number[] }
   const counters: (ListCounter | undefined)[] = [];
@@ -466,7 +524,7 @@ export function runFlow(
   const allLines: Line[] = [];
   let contentWidth = 0;
 
-  const currentColY: number[] = new Array(colCount).fill(topPad);
+  const currentColY: number[] = colCount === 1 ? [topPad] : new Array(colCount).fill(topPad);
   // Multi-column lines are collected here first (with the extra space that
   // precedes each), then distributed across columns after every paragraph is
   // laid out — so `balance` knows the total height.
@@ -619,7 +677,7 @@ export function runFlow(
           sourceStart: piece.sourceStart,
           endsWithBreak: piece.endsWithBreak,
           justifyLastLine: officeMode && piece.endsWithBreak,
-          noMarker: subIdx > 0 || listNoMarker[i],
+          noMarker: subIdx > 0 || listNoMarker[i] === true,
         },
       );
       if (subResult.warnings) warnings.push(...subResult.warnings);
@@ -761,7 +819,7 @@ export function runFlow(
         },
       };
 
-  return {
+  const result: TextFrameLayoutResult = {
     lines: allLines,
     content: { width: visualContentWidth, height: visualContentHeight },
     textBox,
@@ -775,9 +833,11 @@ export function runFlow(
       vertical: frame.height !== undefined ? 'frame' : 'content',
     },
     writingMode,
-    ...(transform ? { transform } : {}),
-    ...(warnings.length ? { warnings } : {}),
   };
+  // appended in this order, as the conditional spreads they replace did
+  if (transform) result.transform = transform;
+  if (warnings.length) result.warnings = warnings;
+  return result;
 }
 
 // ── Autofit ─────────────────────────────────────────────────────────────
@@ -840,13 +900,14 @@ function runAutofit(
   // A smaller run is never wider and never taller (line breaks only merge as the
   // text narrows), so `fits` is monotone in the scale and the largest fitting
   // percent sits at a bisection boundary — seven layout runs, not a hundred.
+  const scaled = exactScaler(frame);
   let lo = minPercent;
   let hi = 100 - AUTOFIT_SCALE_PERCENT_STEP;
   let scale: number | null = null;
   let result: TextFrameLayoutResult | null = null;
   while (lo <= hi) {
     const percent = (lo + hi) >> 1;
-    const r = runFlow(applyScaleExact(frame, percent / 100), base, engine);
+    const r = runFlow(scaled(percent / 100), base, engine);
     if (fits(r)) {
       scale = percent / 100;
       result = r;
@@ -860,6 +921,6 @@ function runAutofit(
     return { ...result, autofit: { scale, clampedToMin: false } };
   }
   // Nothing on the grid fits, down to the floor — report the floor and say so.
-  const floored = runFlow(applyScaleExact(frame, minPercent / 100), base, engine);
+  const floored = runFlow(scaled(minPercent / 100), base, engine);
   return { ...floored, autofit: { scale: minPercent / 100, clampedToMin: true } };
 }

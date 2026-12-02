@@ -60,12 +60,42 @@ export function applyScaleExact(
   return scaleFontSizes(doc, scale, false);
 }
 
+/**
+ * {@link applyScaleExact} for many scales of one document: the JSON-equivalent
+ * deep clone is taken once, and each call builds only the paragraph / run
+ * objects whose `fontSize` it changes (copy-on-write over the shared clone).
+ * The returned frames are not to be mutated — they share untouched sub-objects
+ * with each other.
+ *
+ * @internal
+ */
+export function exactScaler(doc: TextFrame): (scale: number) => TextFrame {
+  const base = jsonClone(doc);
+  return (scale: number): TextFrame => {
+    const paragraphs = new Array(base.paragraphs.length);
+    for (let i = 0; i < base.paragraphs.length; i++) {
+      const p = base.paragraphs[i];
+      const children = new Array(p.children.length);
+      for (let j = 0; j < p.children.length; j++) {
+        const run = p.children[j];
+        children[j] = typeof run.fontSize === 'number' ? { ...run, fontSize: run.fontSize * scale } : run;
+      }
+      paragraphs[i] = { ...p, children };
+    }
+    const out: TextFrame = { ...base, paragraphs };
+    if (base.defaultStyle?.fontSize) {
+      out.defaultStyle = { ...base.defaultStyle, fontSize: base.defaultStyle.fontSize * scale };
+    }
+    return out;
+  };
+}
+
 function scaleFontSizes(
   doc: TextFrame,
   scale: number,
   round: boolean,
 ): TextFrame {
-  const clone = JSON.parse(JSON.stringify(doc)) as TextFrame;
+  const clone = jsonClone(doc);
   const scaled = (size: number): number =>
     round ? Math.round(size * scale * 100) / 100 : size * scale;
 
@@ -82,6 +112,69 @@ function scaleFontSizes(
   }
 
   return clone;
+}
+
+// ── JSON-equivalent deep clone ─────────────────────────────────────────
+
+/** Thrown inside {@link cloneValue} when the input needs real JSON semantics. */
+const BAIL: unique symbol = Symbol('bail');
+const MAX_DEPTH = 64;
+
+/**
+ * Exactly `JSON.parse(JSON.stringify(value))` for plain data — undefined /
+ * function / symbol properties dropped (`null` in arrays), non-finite numbers
+ * and `-0` turned into `null` / `0` — without the string round trip. Anything
+ * else (a class instance, `toJSON`, a `__proto__` key, deep nesting, a cycle)
+ * takes the JSON round trip itself, errors included.
+ */
+function jsonClone<T>(value: T): T {
+  try {
+    return cloneValue(value, 0) as T;
+  } catch (e) {
+    if (e !== BAIL) throw e;
+    return JSON.parse(JSON.stringify(value)) as T;
+  }
+}
+
+function cloneValue(v: unknown, depth: number): unknown {
+  switch (typeof v) {
+    case 'string':
+    case 'boolean':
+      return v;
+    case 'number':
+      return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
+    case 'object': {
+      if (v === null) return null;
+      if (depth > MAX_DEPTH) throw BAIL;
+      if (Array.isArray(v)) {
+        if (Object.getPrototypeOf(v) !== Array.prototype) throw BAIL;
+        const out = new Array(v.length);
+        for (let i = 0; i < v.length; i++) {
+          const e = v[i];
+          const t = typeof e;
+          out[i] = e === undefined || t === 'function' || t === 'symbol' ? null : cloneValue(e, depth + 1);
+        }
+        return out;
+      }
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) throw BAIL;
+      if (typeof (v as { toJSON?: unknown }).toJSON === 'function') throw BAIL;
+      const out: Record<string, unknown> = {};
+      const keys = Object.keys(v as object);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (k === '__proto__') throw BAIL;
+        const e = (v as Record<string, unknown>)[k];
+        const t = typeof e;
+        if (e === undefined || t === 'function' || t === 'symbol') continue;
+        out[k] = cloneValue(e, depth + 1);
+      }
+      return out;
+    }
+    default:
+      // undefined / function / symbol at the top level, bigint
+      throw BAIL;
+  }
 }
 
 /**

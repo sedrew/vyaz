@@ -15,50 +15,25 @@
  * table is a cache in front of fontkit, not a re-implementation of cmap/hmtx/HVAR.
  */
 
-/** Marks a slot that was not looked up yet (a real advance is never −∞). */
-const UNSET = -Infinity;
+import { codePointAdvance } from './FontEngine.js';
 
-/** Code point → advance (font units); `NaN` = the font has no glyph for it. */
+/**
+ * Code point → advance (font units); `NaN` = the font has no glyph for it.
+ * Backed by FontEngine's per-font code-point memo, so the advance path and
+ * the shape-table shortcut share one cache.
+ */
 export class AdvanceTable {
-  private readonly pages: Array<Float64Array | undefined> = [];
-  private readonly astral = new Map<number, number>();
-
   constructor(private readonly raw: any) {}
 
   /** fontkit's advance for `cp` in font units, or `NaN` when the cmap has no glyph. */
   advance(cp: number): number {
-    if (cp > 0xffff) {
-      let v = this.astral.get(cp);
-      if (v === undefined) {
-        v = this.lookup(cp);
-        this.astral.set(cp, v);
-      }
-      return v;
-    }
-    const hi = cp >> 8;
-    let page = this.pages[hi];
-    if (page === undefined) {
-      page = new Float64Array(256).fill(UNSET);
-      this.pages[hi] = page;
-    }
-    let v = page[cp & 0xff];
-    if (v === UNSET) {
-      v = this.lookup(cp);
-      page[cp & 0xff] = v;
-    }
-    return v;
+    const v = codePointAdvance(this.raw, cp);
+    return v === null ? NaN : v;
   }
 
   /** Whether the font's cmap maps `cp` (fontkit `hasGlyphForCodePoint`). */
   has(cp: number): boolean {
-    const v = this.advance(cp);
-    return v === v;
-  }
-
-  private lookup(cp: number): number {
-    const raw = this.raw;
-    // (a mapped glyph always has an hmtx/HVAR advance; `?? NaN` only guards the type)
-    return raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth ?? NaN : NaN;
+    return codePointAdvance(this.raw, cp) !== null;
   }
 }
 

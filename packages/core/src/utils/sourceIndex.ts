@@ -9,10 +9,7 @@
  */
 import type { Line } from '../types/LayoutTypes.js';
 
-/**
- * `/[ \t\n\r\f]/.test(s[i])` without the one-character string and the regex
- * run per character (this loop walks every source character of every layout).
- */
+/** `[ \t\n\r\f]` as a char-code test — a RegExp per character was a hot spot. */
 function isWS(c: number): boolean {
   return c === 32 || c === 9 || c === 10 || c === 13 || c === 12;
 }
@@ -52,7 +49,8 @@ export function assignSourceIndices(
           // whitespace dropped before the span (line start, item boundary)
           if (collapse && !isWS(span.text.charCodeAt(0))) while (q < src.length && isWS(src.charCodeAt(q))) q++;
           start = q;
-          for (let k = 0; k < span.text.length && q < src.length; k++) {
+          if (!collapse) q = Math.max(q, Math.min(src.length, q + span.text.length));
+          else for (let k = 0; k < span.text.length && q < src.length; k++) {
             if (collapse && isWS(span.text.charCodeAt(k)) && isWS(src.charCodeAt(q))) {
               while (q < src.length && isWS(src.charCodeAt(q))) q++;
             } else {

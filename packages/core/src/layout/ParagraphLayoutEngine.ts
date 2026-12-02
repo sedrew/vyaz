@@ -25,10 +25,10 @@ import { compileParagraph, preservesSpaces, sourceTextOf } from '../compile/Para
 import type { PreparedRichInlineItem } from '../compile/ParagraphCompiler.js';
 import { fontMetricsProvider, MISSING_GLYPH_FACTOR } from '../measure/FontMetricsProvider.js';
 import { FontNotFoundError } from '../measure/FontNotFoundError.js';
+import { codePointAdvance, type FontFace } from '../measure/FontEngine.js';
 import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, sizedFont } from '../measure/FontkitMeasureContext.js';
-import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras } from './PositioningEngine.js';
+import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras, type PieceCache } from './PositioningEngine.js';
 import { assignSourceIndices } from '../utils/sourceIndex.js';
-import { advanceTableOf } from '../measure/FontTables.js';
 import { resolveFontFamily, type OnMissingFont } from './resolve-font.js';
 import type { LayoutWarning } from '../types/LayoutTypes.js';
 
@@ -63,6 +63,22 @@ function glyphCacheKey(
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * Σ of the per-code-point advances {@link ParagraphLayoutEngine.computeGlyphAdvances}
+ * would store — each rounded to Float32 as the array would hold it, summed in
+ * the same order — with no array.
+ */
+function sumAdvancesF32(raw: any, scale: number, fontSize: number, q: number, text: string): number {
+  let total = 0;
+  for (let i = 0; i < text.length; i++) {
+    const codePoint = text.codePointAt(i)!;
+    const advance = codePointAdvance(raw, codePoint);
+    total += Math.fround(advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR);
+    if (codePoint > 0xffff) i++;
+  }
+  return total;
+}
 
 /**
  * Synthetic FontMetrics for an inline-box item, derived from its widget's own
@@ -104,36 +120,84 @@ function getFontMetricsForItem(item: PreparedRichInlineItem, mode?: 'browser' | 
 // ── ParagraphLayoutEngine ─────────────────────────────────────────────
 
 /**
- * Structural key for the prepared-line cache.
- *
- * Covers exactly the fields that `compileParagraph` + `prepareRichInline`
- * consume (text/shape + resolved font token inputs + letterSpacing), plus the
- * paragraph-level options {@link richInlineOptions} hands `prepareRichInline`.
- * Style that only affects positioning or painting — colour, alignment,
- * line-height, spacing, decoration — is deliberately excluded so an editor
- * re-layout after a colour change still hits the cache. `JSON.stringify(paragraph)`
- * walked the whole tree and busted on every such edit.
+ * Per prepared paragraph, the piece widths positioning measured for its
+ * fragments (see `positionLines`). A prepared paragraph fixes the text, fonts
+ * and measure profile those widths came from; a font registration could still
+ * change them, so the map is dropped when the provider's registry changes.
  */
-function preparedCacheKey(paragraph: Paragraph): string {
-  const c = paragraph.children;
-  let k = (paragraph.style.overflowWrap ?? '') + '|'
-    + (preservesSpaces(paragraph.style.whiteSpace) ? 'P' : '')
-    + (paragraph.style.hyphenBreak === false ? 'H' : '')
-    + (paragraph.style.wordBreak === 'keep-all' ? 'K' : '') + '|';
-  const S ='\u0000';   // field/record separator — never present in a real text run
-  for (let i = 0; i < c.length; i++) {
-    const r = c[i];
-    k += (r.type === 'inline-box' ? 'B' + (r.inlineWidget?.width ?? 0) : 'T' + r.text)
-      + S + (r.fontFamily ?? '')
-      + S + (r.fontSize ?? '')
-      + S + (r.fontWeight ?? '')
-      + S + (r.fontStyle ?? '')
-      + S + (r.letterSpacing ?? 0)
-      + S + (r.script ?? '')
-      + S + (r.textTransform ?? '')
-      + S;
+const pieceCaches = new WeakMap<PreparedRichInline, { generation: number; map: PieceCache }>();
+function pieceCacheOf(prepared: PreparedRichInline): PieceCache {
+  const generation = fontMetricsProvider.registryGeneration;
+  let c = pieceCaches.get(prepared);
+  // a paragraph re-wrapped at very many widths starts over rather than grow without bound
+  if (c === undefined || c.generation !== generation || c.map.size > 2048) {
+    c = { generation, map: new Map() };
+    pieceCaches.set(prepared, c);
+  }
+  return c.map;
+}
+
+type PreparedLevels = Map<string, Map<string, Map<string, Map<string, PreparedRichInline>>>>;
+
+/** `mode|overflowWrap|flags` strings, built once per distinct combination. */
+const optionKeys = new Map<string, string[]>();
+
+/**
+ * The part of the prepared-cache key that is not the items: the layout mode
+ * (it picks super/subscript sizes, already in the items' font tokens, but kept
+ * apart as before) and {@link richInlineOptions} — exactly the options
+ * `prepareRichInline` is handed (`overflowWrap` defaulted to `'normal'` as there).
+ */
+function preparedOptionsKey(paragraph: Paragraph, mode: string): string {
+  const st = paragraph.style;
+  const ow = st.overflowWrap ?? 'normal';
+  let byFlags = optionKeys.get(ow);
+  if (byFlags === undefined) {
+    byFlags = [];
+    optionKeys.set(ow, byFlags);
+  }
+  const idx = (mode === 'office' ? 8 : mode === 'browser' ? 0 : 16)
+    | (preservesSpaces(st.whiteSpace) ? 4 : 0) | (st.hyphenBreak === false ? 2 : 0) | (st.wordBreak === 'keep-all' ? 1 : 0);
+  let k = idx < 16 ? byFlags[idx] : undefined;
+  if (k === undefined) {
+    k = `${mode}|${ow}|${idx & 4 ? 'P' : ''}${idx & 2 ? 'H' : ''}${idx & 1 ? 'K' : ''}`;
+    if (idx < 16) byFlags[idx] = k;
   }
   return k;
+}
+
+// Output of `preparedKeyOf` (two strings, no tuple allocation per call).
+let keyHead = '';
+let keyTail = '';
+
+/**
+ * The item part of the prepared-cache key, from the compiled items — exactly
+ * what {@link toPretextItems} hands `prepareRichInline` (a box's width; a text
+ * item's text, font token and letter spacing), so it covers everything prepare
+ * reads (text after text-transform, family / weight / style / size after
+ * super- or subscript and font fallback). Style that only affects positioning
+ * or painting — colour, alignment, line-height, spacing, decoration — stays out,
+ * so an editor re-layout after a colour change still hits the cache.
+ *
+ * One text item, the common case, keys as (font token [+ spacing], text) with
+ * no concatenation of the text; anything else as ('', every item serialised).
+ */
+function preparedKeyOf(items: PreparedRichInlineItem[]): void {
+  if (items.length === 1 && !items[0].metadata.inlineWidget) {
+    const it = items[0];
+    keyHead = it.letterSpacing === undefined ? it.font : it.font + '\u0000' + it.letterSpacing;
+    keyTail = it.text;
+    return;
+  }
+  const S = '\u0000';
+  let k = '';
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const iw = it.metadata.inlineWidget;
+    k += iw ? 'B' + iw.width + S : 'T' + it.text + S + it.font + S + (it.letterSpacing ?? '') + S;
+  }
+  keyHead = '';
+  keyTail = k;
 }
 
 /**
@@ -180,17 +244,57 @@ export interface ParagraphLayoutExtras extends PositionExtras {
 }
 
 export class ParagraphLayoutEngine {
-  /** LRU (Map insertion order) of PreparedRichInline keyed by {@link preparedCacheKey}. */
-  private preparedCache = new Map<string, PreparedRichInline>();
+  /**
+   * PreparedRichInline by profile key → mode + options → head → tail (see
+   * {@link preparedKeyOf}), in two generations (an approximate LRU without a
+   * delete + re-insert per hit): new entries and hits from the old generation
+   * go to the young one; when the young one fills half the bound, it becomes
+   * the old one and the old one is dropped. At most `cacheMax` entries in all.
+   */
+  private young: PreparedLevels = new Map();
+  private old: PreparedLevels = new Map();
+  private youngSize = 0;
+  private readonly half: number;
   private readonly cacheMax: number;
 
   constructor(cacheMax: number = DEFAULT_PREPARED_CACHE_MAX) {
     this.cacheMax = cacheMax > 0 ? cacheMax : DEFAULT_PREPARED_CACHE_MAX;
+    this.half = Math.max(1, this.cacheMax >> 1);
   }
 
   /** Drop all cached prepared-line data (e.g. on document close). */
   clearCache(): void {
-    this.preparedCache.clear();
+    this.young = new Map();
+    this.old = new Map();
+    this.youngSize = 0;
+  }
+
+  private getPrepared(profileKey: string, opts: string, head: string, tail: string): PreparedRichInline | undefined {
+    const y = this.young.get(profileKey)?.get(opts)?.get(head)?.get(tail);
+    if (y !== undefined) return y;
+    const o = this.old.get(profileKey)?.get(opts)?.get(head);
+    const p = o?.get(tail);
+    if (p !== undefined) {
+      o!.delete(tail);
+      this.putPrepared(profileKey, opts, head, tail, p);
+    }
+    return p;
+  }
+
+  private putPrepared(profileKey: string, opts: string, head: string, tail: string, p: PreparedRichInline): void {
+    if (this.youngSize >= this.half) {
+      this.old = this.cacheMax === 1 ? new Map() : this.young;
+      this.young = new Map();
+      this.youngSize = 0;
+    }
+    let byOpts = this.young.get(profileKey);
+    if (byOpts === undefined) this.young.set(profileKey, (byOpts = new Map()));
+    let byHead = byOpts.get(opts);
+    if (byHead === undefined) byOpts.set(opts, (byHead = new Map()));
+    let m = byHead.get(head);
+    if (m === undefined) byHead.set(head, (m = new Map()));
+    m.set(tail, p);
+    this.youngSize++;
   }
 
   /**
@@ -253,27 +357,23 @@ export class ParagraphLayoutEngine {
     // Phase 2: Prepare (cached, bounded LRU keyed on prepare-relevant fields only).
     // The measure profile changes fragment widths (kerning / ligatures) and thus
     // line-break points, so it is part of the key.
-    const cacheKey = `${renderMode}|${getMeasureProfileKey()}${preparedCacheKey(paragraph)}`;
-    let prepared = this.preparedCache.get(cacheKey);
-    if (prepared) {
-      // bump recency
-      this.preparedCache.delete(cacheKey);
-      this.preparedCache.set(cacheKey, prepared);
-    } else {
+    const profileKey = getMeasureProfileKey();
+    const optsKey = preparedOptionsKey(paragraph, renderMode);
+    preparedKeyOf(items);
+    const head = keyHead;
+    const tail = keyTail;
+    let prepared = this.getPrepared(profileKey, optsKey, head, tail);
+    if (prepared === undefined) {
       prepared = prepareRichInline(toPretextItems(items), richInlineOptions(paragraph));
-      this.preparedCache.set(cacheKey, prepared);
-      if (this.preparedCache.size > this.cacheMax) {
-        this.preparedCache.delete(this.preparedCache.keys().next().value as string);
-      }
+      this.putPrepared(profileKey, optsKey, head, tail, prepared);
     }
 
-    // Per-layout glyph cache: map<text+font+size, Float32Array>
-    // Lives only for the duration of one layout() call.
-    const glyphCache = new Map<string, Float32Array>();
-    // Same lifetime — `null` means "scanned, no misses".
-    const notdefCache = new Map<string, NotdefRange[] | null>();
 
     // Build measureText callback: single fontkit pass, caches advances.
+    let lastFamily: string | undefined = '\u0000';
+    let lastWeight: string | undefined;
+    let lastStyle: string | undefined;
+    let lastRegistered: FontFace | undefined;
     const measureTextFn = (
       text: string,
       fontSize: number,
@@ -287,24 +387,29 @@ export class ParagraphLayoutEngine {
       // — the per-code-point advance array can't represent it. Line breaking
       // (pretext measure context) is on the same profile, so the two agree.
       const prof = getMeasureProfile();
-      if (prof.engine === 'shape') {
-        const registered = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
-        if (registered) {
-          const font = sizedFont(registered, fontSize);
-          const scale = fontSize / font.unitsPerEm;
+      // consecutive measurements are mostly in the same font
+      let registered: FontFace | undefined;
+      if (fontFamily === lastFamily && fontWeight === lastWeight && fontStyle === lastStyle) {
+        registered = lastRegistered;
+      } else {
+        registered = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
+        lastFamily = fontFamily;
+        lastWeight = fontWeight;
+        lastStyle = fontStyle;
+        lastRegistered = registered;
+      }
+      if (registered) {
+        const font = sizedFont(registered, fontSize);
+        const scale = fontSize / font.unitsPerEm;
+        if (prof.engine === 'shape') {
           return Math.round(measurePx(font._raw, scale, fontSize, text, prof) * 100) / 100;
         }
+        // The sum of `computeGlyphAdvances` (Float32 per code point, 0 in the
+        // low-surrogate slot), without allocating the array.
+        return Math.round(sumAdvancesF32(font._raw, scale, fontSize, prof.advanceQuantum || 0, text) * 100) / 100;
       }
-
-      const key = glyphCacheKey(text, fontSize, fontFamily, fontWeight, fontStyle);
-
-      // Check cache first — same text+font may appear across multiple fragments
-      let advances = glyphCache.get(key);
-      if (!advances) {
-        advances = this.computeGlyphAdvances(text, fontSize, fontFamily, fontWeight, fontStyle);
-        glyphCache.set(key, advances);
-      }
-
+      // unregistered: computeGlyphAdvances throws FontNotFoundError
+      const advances = this.computeGlyphAdvances(text, fontSize, fontFamily, fontWeight, fontStyle);
       let total = 0;
       for (let i = 0; i < advances.length; i++) total += advances[i];
       return Math.round(total * 100) / 100;
@@ -366,7 +471,9 @@ export class ParagraphLayoutEngine {
       paragraph.style.listStyle,
       effectiveListIndex,
       listMarkerWidth,
-      { ...extras, strut: extras.strut && pretextLines.length === 0 },
+      { justifyLastLine: extras.justifyLastLine, noMarker: extras.noMarker, strut: extras.strut && pretextLines.length === 0 },
+      marker,
+      pieceCacheOf(prepared),
     );
 
     // Source indices: spans → their range in the source text; lines tile it.
@@ -385,7 +492,12 @@ export class ParagraphLayoutEngine {
     // path already resolves the same font, and `renderToSVG({ missingGlyph })`
     // needs it. `markMissingGlyphs` requests just the notdef scan for the
     // other presets, without paying for the advance array.
-    if (wantGlyphAdvances || markMissingGlyphs)
+    if (wantGlyphAdvances || markMissingGlyphs) {
+    // Per-layout glyph cache: map<text+font+size, Float32Array>
+    // Lives only for the duration of one layout() call.
+    const glyphCache = new Map<string, Float32Array>();
+    // Same lifetime — `null` means "scanned, no misses".
+    const notdefCache = new Map<string, NotdefRange[] | null>();
     for (const line of lines) {
       for (const span of line.spans) {
         if (span.type !== 'text' || span.text.length === 0 || span.inlineWidget) continue;
@@ -398,9 +510,14 @@ export class ParagraphLayoutEngine {
           // Keep the Float32Array — half the memory of a boxed number[] and no
           // copy. Consumers (SVGRenderer glyph path, interactive.ts) index it
           // directly. Identical text+font spans share one read-only instance.
-          span.glyphAdvances = cached ?? this.computeGlyphAdvances(
-            span.text, span.fontMetrics.fontSize, span.style.fontFamily, weight, style,
-          );
+          if (cached) {
+            span.glyphAdvances = cached;
+          } else {
+            span.glyphAdvances = this.computeGlyphAdvances(
+              span.text, span.fontMetrics.fontSize, span.style.fontFamily, weight, style,
+            );
+            glyphCache.set(key, span.glyphAdvances);
+          }
         }
 
         if (!span.notdefRanges) {
@@ -413,6 +530,7 @@ export class ParagraphLayoutEngine {
           if (ranges) span.notdefRanges = ranges;
         }
       }
+    }
     }
 
     // Phase 6: Compute height
@@ -471,16 +589,15 @@ export class ParagraphLayoutEngine {
     const advances = new Float32Array(text.length);
     const q = getMeasureProfile().advanceQuantum || 0;
 
-    const table = advanceTableOf(font._raw);
+    const raw = font._raw;
     for (let i = 0; i < text.length; i++) {
       const codePoint = text.codePointAt(i)!;
-      // An unmapped code point would map to `.notdef`; its box advance has
-      // nothing to do with the fallback glyph the browser paints, so the
-      // per-glyph `x` would collide with the next character. Reserve the
-      // shared estimate instead (see FontEngine `_getGlyph`). The table is
-      // fontkit's own advances, memoised (`NaN` = no glyph).
-      const advance = table.advance(codePoint);
-      advances[i] = advance === advance ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
+      // `glyphForCodePoint` maps an unmapped code point to `.notdef`; its box
+      // advance has nothing to do with the fallback glyph the browser paints,
+      // so the per-glyph `x` would collide with the next character. Reserve
+      // the shared estimate instead (see FontEngine `_getGlyph`).
+      const advance = codePointAdvance(raw, codePoint);
+      advances[i] = advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
       if (codePoint > 0xffff) i++;
     }
 
@@ -504,13 +621,13 @@ export class ParagraphLayoutEngine {
   ): NotdefRange[] | undefined {
     const font = fontMetricsProvider.getFont(fontFamily || 'Arial', fontWeight || '400', fontStyle || 'normal');
     if (!font) return undefined;
-    const table = advanceTableOf(font._raw);
+    const raw = font._raw;
 
     let ranges: NotdefRange[] | undefined;
     for (let i = 0; i < text.length; i++) {
       const cp = text.codePointAt(i)!;
       const units = cp > 0xffff ? 2 : 1;
-      if (!table.has(cp)) {
+      if (codePointAdvance(raw, cp) === null && !raw.hasGlyphForCodePoint(cp)) {
         const last = ranges && ranges[ranges.length - 1];
         if (last && last.end === i) last.end = i + units;
         else (ranges ??= []).push({ start: i, end: i + units });

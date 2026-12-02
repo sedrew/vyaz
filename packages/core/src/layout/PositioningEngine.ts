@@ -31,7 +31,31 @@ interface PretextFragment {
   /** Item whose collapsed space `gapBefore` measures, or -1 when no space precedes the fragment. */
   gapItemIndex: number;
   occupiedWidth: number;
+  /** Source range of the fragment in the paragraph text (materialized fragments carry it). */
+  sourceStart?: number;
+  sourceEnd?: number;
 }
+
+/** One fragment's split and measured pieces — see `positionLines`' `pieceCache`. */
+interface PieceWidths {
+  text: string;
+  fontFamily: unknown;
+  fontWeight: unknown;
+  fontStyle: unknown;
+  fontSize: number;
+  letterSpacing: unknown;
+  leadingSpaceChars: number;
+  trimmedEnd: number;
+  remainingText: string;
+  leadingText: string;
+  trailingText: string;
+  leadingWidth: number;
+  trimmedWidth: number;
+  trailingWidth: number;
+}
+
+/** @internal source start → source end → {@link PieceWidths}. */
+export type PieceCache = Map<number, Map<number, PieceWidths>>;
 
 interface PretextLine {
   fragments: PretextFragment[];
@@ -102,6 +126,31 @@ export interface PositionExtras {
   noMarker?: boolean;
   /** The single pretext line is a synthetic empty one: emit a zero-width strut span for the first run. */
   strut?: boolean;
+}
+
+/** `/\s/` (ECMAScript WhiteSpace + LineTerminator) as a UTF-16 code-unit test. */
+function isRegExpSpace(c: number): boolean {
+  return c === 32 || (c >= 9 && c <= 13) || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a)
+    || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+}
+
+/**
+ * `[...t].length` (code points, a lone surrogate counting as one) — the
+ * multiplier of `tracking`. With no tracking any count gives the same product
+ * (signed zero included), so the string is not walked.
+ */
+function codePointCount(t: string, tracking: number): number {
+  if (tracking === 0) return 1;
+  let n = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < t.length) {
+      const d = t.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) i++;
+    }
+    n++;
+  }
+  return n;
 }
 
 /** Collapsible whitespace inside a span, for justify splitting. */
@@ -427,6 +476,15 @@ export function positionLines(
   listIndex?: number,
   listMarkerWidth?: number,
   extras: PositionExtras = {},
+  /** {@link resolveListMarker} for these same arguments, when the caller has it already. */
+  precomputedMarker?: ListMarkerLayout,
+  /**
+   * @internal Piece widths of fragments that split into leading space / text /
+   * trailing space, kept per prepared paragraph by the caller (keyed by the
+   * fragment's source range). Valid only while measuring stays the same: the
+   * caller drops it when fonts are registered; entries check text and font.
+   */
+  pieceCache?: PieceCache,
 ): { lines: Line[]; contentWidth: number } {
   const lines: Line[] = [];
   let currentY = startY + style.spaceBefore;
@@ -438,7 +496,11 @@ export function positionLines(
   const {
     isListItem, markerText, markerWidth, markerFontSize, markerFontFamily,
     bulletZoneIndent, effectiveLeftIndent, firstLineMarkerOverflow,
-  } = resolveListMarker(items, style, mode, measureText, listStyle, listIndex, listMarkerWidth, extras);
+  } = precomputedMarker ?? resolveListMarker(items, style, mode, measureText, listStyle, listIndex, listMarkerWidth, extras);
+
+  const office = mode === 'office';
+  // fontMetricsFn per item, asked once per call rather than once per fragment
+  const metricsByItem: (FontMetrics | undefined)[] = new Array(items.length);
 
   for (let lineIdx = 0; lineIdx < pretextLines.length; lineIdx++) {
     const ptLine = pretextLines[lineIdx];
@@ -455,39 +517,50 @@ export function positionLines(
     let dominantWinAscFrac: number | undefined;
     let dominantUseTypoMetrics: boolean | undefined;
     let spans: Span[] = [];
-    const inlineBoxes: BrowserInlineBox[] = [];
-    const metricsOf = new Map<Span, FontMetrics>();
+    // browser only: the line box is built from every inline box (`browserLineBox`)
+    const inlineBoxes: BrowserInlineBox[] | null = office ? null : [];
+    // Font metrics of each span the fragments produce, as parallel lists; the
+    // span → metrics map justify splitting and office decorations read is
+    // built from them only when one of those runs.
+    const metricSpans: Span[] = [];
+    const metricVals: FontMetrics[] = [];
 
     // A strut line (empty paragraph / piece) has no fragments: lay out one
     // empty fragment of the first run so the line takes that run's size.
     const fragments: PretextFragment[] = ptLine.fragments.length === 0 && extras.strut
       ? [{ itemIndex: 0, text: '', gapBefore: 0, gapItemIndex: -1, occupiedWidth: 0 }]
       : ptLine.fragments;
-    for (const frag of fragments) {
+    for (let fi = 0; fi < fragments.length; fi++) {
+      const frag = fragments[fi];
       const item = items[frag.itemIndex];
       if (!item) continue;
       const spansBefore = spans.length;
+      const md = item.metadata;
 
-      const metrics = fontMetricsFn(item);
+      let metrics = metricsByItem[frag.itemIndex];
+      if (metrics === undefined) metricsByItem[frag.itemIndex] = metrics = fontMetricsFn(item);
       // baselineOffset: superscript → negative (glyph moves up).
       // ascent must increase (glyph above baseline), descent must decrease (less overhang below).
       // subscript → positive (glyph moves down).
       // ascent must decrease, descent must increase.
-      const effectiveAscent = metrics.ascent - (item.metadata.baselineOffset || 0);
-      const effectiveDescent = metrics.descent + (item.metadata.baselineOffset || 0);
+      const shift = md.baselineOffset || 0;
+      const effectiveAscent = metrics.ascent - shift;
+      const effectiveDescent = metrics.descent + shift;
 
       maxAscent = Math.max(maxAscent, effectiveAscent);
       maxDescent = Math.max(maxDescent, effectiveDescent);
-      inlineBoxes.push({
-        ascent: metrics.ascent,
-        descent: metrics.descent,
-        fontSize: item.metadata.effectiveFontSize,
-        shift: item.metadata.baselineOffset || 0,
-        atomic: !!item.metadata.inlineWidget,
-      });
+      if (inlineBoxes !== null) {
+        inlineBoxes.push({
+          ascent: metrics.ascent,
+          descent: metrics.descent,
+          fontSize: md.effectiveFontSize,
+          shift,
+          atomic: !!md.inlineWidget,
+        });
+      }
 
-      if (item.metadata.effectiveFontSize >= maxFontSizeSeen) {
-        maxFontSizeSeen = item.metadata.effectiveFontSize;
+      if (md.effectiveFontSize >= maxFontSizeSeen) {
+        maxFontSizeSeen = md.effectiveFontSize;
         dominantTypoAscFrac = metrics.typoAscFrac;
         dominantWinAscFrac = metrics.winAscFrac;
         dominantUseTypoMetrics = metrics.useTypoMetrics;
@@ -502,8 +575,8 @@ export function positionLines(
       const baseFontMetrics = {
         ascent: metrics.ascent,
         descent: metrics.descent,
-        fontSize: item.metadata.effectiveFontSize,
-        baselineOffset: item.metadata.baselineOffset || undefined,
+        fontSize: md.effectiveFontSize,
+        baselineOffset: md.baselineOffset || undefined,
       };
 
       if (gapWidth > 0) {
@@ -532,24 +605,38 @@ export function positionLines(
       // This is needed for SVG rendering to avoid xml:space="preserve" dependency.
       // An inline box is a box to pretext, with no text: it stands for U+FFFC,
       // as the run does in the source text.
-      const text = item.metadata.inlineWidget ? '\uFFFC' : frag.text;
-      const leadingMatch = text.match(/^(\s+)/);
-
-      let remainingText = text;
-      let leadingSpaceChars = 0;
-      let trailingSpaceChars = 0;
-
-      if (leadingMatch) {
-        leadingSpaceChars = leadingMatch[1].length;
-        remainingText = remainingText.slice(leadingSpaceChars);
-      }
-      if (remainingText.length > 0) {
-        const trailMatch = remainingText.match(/(\s+)$/);
-        if (trailMatch) {
-          trailingSpaceChars = trailMatch[1].length;
-          remainingText = remainingText.slice(0, -trailingSpaceChars);
+      const text = md.inlineWidget ? '\uFFFC' : frag.text;
+      const st = md.style;
+      // The same fragment of the same prepared paragraph, measured before in
+      // the same font: its split and piece widths are known.
+      const pieceKey = pieceCache !== undefined && frag.sourceStart !== undefined && !md.inlineWidget ? frag.sourceStart : -1;
+      let piece: PieceWidths | undefined;
+      if (pieceKey >= 0) {
+        piece = pieceCache!.get(pieceKey)?.get(frag.sourceEnd!);
+        if (piece !== undefined && !(piece.text === text && piece.fontFamily === st.fontFamily && piece.fontWeight === st.fontWeight
+          && piece.fontStyle === st.fontStyle && piece.fontSize === md.effectiveFontSize && piece.letterSpacing === st.letterSpacing)) {
+          piece = undefined;
         }
       }
+      let leadingSpaceChars: number;
+      let trimmedEnd: number;
+      if (piece !== undefined) {
+        leadingSpaceChars = piece.leadingSpaceChars;
+        trimmedEnd = piece.trimmedEnd;
+      } else {
+        // leading / trailing `\s` runs (JS RegExp whitespace)
+        leadingSpaceChars = 0;
+        while (leadingSpaceChars < text.length && isRegExpSpace(text.charCodeAt(leadingSpaceChars))) leadingSpaceChars++;
+        trimmedEnd = text.length;
+        if (leadingSpaceChars < text.length) {
+          while (isRegExpSpace(text.charCodeAt(trimmedEnd - 1))) trimmedEnd--;
+        }
+      }
+      const trailingSpaceChars = text.length - trimmedEnd;
+      const remainingText = leadingSpaceChars === 0 && trailingSpaceChars === 0
+        ? text
+        : piece !== undefined ? piece.remainingText
+          : text.slice(leadingSpaceChars, leadingSpaceChars < text.length ? trimmedEnd : leadingSpaceChars);
 
       // Split the pretext fragment into leading-space / trimmed-text /
       // trailing-space pieces and give each a width.
@@ -560,29 +647,51 @@ export function positionLines(
       //    now read the same fontkit tables, so the pieces sum back to the
       //    fragment width; the old proportional `correctToSumInvariant` fix-up
       //    (a leftover from the canvas-vs-fontkit split) is gone.
-      const fragments: string[] = [];
-      if (leadingSpaceChars > 0) fragments.push(text.slice(0, leadingSpaceChars));
-      if (remainingText.length > 0) fragments.push(remainingText);
-      if (trailingSpaceChars > 0) fragments.push(text.slice(leadingSpaceChars + remainingText.length));
-
-      const { fontFamily, fontWeight, fontStyle } = item.metadata.style;
-      const fsWeight = String(fontWeight || 400);
-      const fsStyle = fontStyle || 'normal';
-
       // measureText knows no letter-spacing; pretext adds it after every
       // character, so a measured piece gets it back the same way
-      const tracking = item.metadata.style.letterSpacing ?? 0;
-      const resolvedWidths: number[] = fragments.length === 1 && remainingText.length > 0
-        ? [textWidth]
-        : fragments.map((t) => measureText(t, baseFontMetrics.fontSize, fontFamily, fsWeight, fsStyle) + tracking * [...t].length);
-      let resolvedIdx = 0;
-      const leadingWidth = leadingSpaceChars > 0 ? resolvedWidths[resolvedIdx++] : 0;
-      const trimmedWidth = remainingText.length > 0 ? resolvedWidths[resolvedIdx++] : 0;
-      const trailingWidthVal = trailingSpaceChars > 0 ? resolvedWidths[resolvedIdx++] : 0;
+      let leadingWidth = 0;
+      let trimmedWidth = 0;
+      let trailingWidthVal = 0;
+      let leadingText = '';
+      let trailingText = '';
+      if (leadingSpaceChars === 0 && trailingSpaceChars === 0) {
+        trimmedWidth = textWidth;
+      } else if (piece !== undefined) {
+        leadingText = piece.leadingText;
+        trailingText = piece.trailingText;
+        leadingWidth = piece.leadingWidth;
+        trimmedWidth = piece.trimmedWidth;
+        trailingWidthVal = piece.trailingWidth;
+      } else {
+        const fsWeight = String(st.fontWeight || 400);
+        const fsStyle = st.fontStyle || 'normal';
+        const tracking = st.letterSpacing ?? 0;
+        const fontSize = baseFontMetrics.fontSize;
+        if (leadingSpaceChars > 0) {
+          leadingText = text.slice(0, leadingSpaceChars);
+          leadingWidth = measureText(leadingText, fontSize, st.fontFamily, fsWeight, fsStyle) + tracking * codePointCount(leadingText, tracking);
+        }
+        if (remainingText.length > 0) {
+          trimmedWidth = measureText(remainingText, fontSize, st.fontFamily, fsWeight, fsStyle) + tracking * codePointCount(remainingText, tracking);
+        }
+        if (trailingSpaceChars > 0) {
+          trailingText = text.slice(trimmedEnd);
+          trailingWidthVal = measureText(trailingText, fontSize, st.fontFamily, fsWeight, fsStyle) + tracking * codePointCount(trailingText, tracking);
+        }
+        if (pieceKey >= 0) {
+          let byEnd = pieceCache!.get(pieceKey);
+          if (byEnd === undefined) pieceCache!.set(pieceKey, (byEnd = new Map()));
+          byEnd.set(frag.sourceEnd!, {
+            text, fontFamily: st.fontFamily, fontWeight: st.fontWeight, fontStyle: st.fontStyle,
+            fontSize: md.effectiveFontSize, letterSpacing: st.letterSpacing,
+            leadingSpaceChars, trimmedEnd, remainingText, leadingText, trailingText,
+            leadingWidth, trimmedWidth, trailingWidth: trailingWidthVal,
+          });
+        }
+      }
 
       // Leading space span
       if (leadingSpaceChars > 0) {
-        const leadingText = text.slice(0, leadingSpaceChars);
         spans.push({
           x: 0,
           width: leadingWidth,
@@ -591,33 +700,30 @@ export function positionLines(
           pIdx: 0,
           tag,
           fontMetrics: baseFontMetrics,
-          style: item.metadata.style,
-          inlineWidget: item.metadata.inlineWidget,
+          style: st,
+          inlineWidget: md.inlineWidget,
           type: 'space',
         });
       }
 
       // Text span (trimmed)
       if (remainingText.length > 0) {
-        const actualTextWidth = trimmedWidth;
         spans.push({
           x: 0,
-          width: actualTextWidth,
+          width: trimmedWidth,
           text: remainingText,
           itemIndex: frag.itemIndex,
           pIdx: 0,
           tag,
           fontMetrics: baseFontMetrics,
-          style: item.metadata.style,
-          inlineWidget: item.metadata.inlineWidget,
+          style: st,
+          inlineWidget: md.inlineWidget,
           type: 'text',
         });
       }
 
       // Trailing space span
       if (trailingSpaceChars > 0) {
-        const trailingStart = leadingSpaceChars + remainingText.length;
-        const trailingText = text.slice(trailingStart, trailingStart + trailingSpaceChars);
         spans.push({
           x: 0,
           width: trailingWidthVal,
@@ -626,8 +732,8 @@ export function positionLines(
           pIdx: 0,
           tag,
           fontMetrics: baseFontMetrics,
-          style: item.metadata.style,
-          inlineWidget: item.metadata.inlineWidget,
+          style: st,
+          inlineWidget: md.inlineWidget,
           type: 'space',
         });
       }
@@ -642,12 +748,25 @@ export function positionLines(
           pIdx: 0,
           tag,
           fontMetrics: baseFontMetrics,
-          style: item.metadata.style,
+          style: st,
           type: 'text',
         });
       }
-      for (let k = spansBefore; k < spans.length; k++) metricsOf.set(spans[k], metrics);
+      for (let k = spansBefore; k < spans.length; k++) {
+        metricSpans.push(spans[k]);
+        metricVals.push(metrics);
+      }
     }
+    // one map per line, built on first use: justify adds its split pieces to it
+    // and office decorations read them back
+    let metricsOf: Map<Span, FontMetrics> | null = null;
+    const metricsMap = (): Map<Span, FontMetrics> => {
+      if (metricsOf === null) {
+        metricsOf = new Map<Span, FontMetrics>();
+        for (let k = 0; k < metricSpans.length; k++) metricsOf.set(metricSpans[k], metricVals[k]);
+      }
+      return metricsOf;
+    };
 
     // ── Inline-box width correction ─────────────────────────
     // When a span has an inlineWidget, override its width
@@ -670,7 +789,7 @@ export function positionLines(
 
       maxAscent = Math.max(maxAscent, markerAscent);
       maxDescent = Math.max(maxDescent, markerDescent);
-      inlineBoxes.push({ ascent: markerAscent, descent: markerDescent, fontSize: markerFontSize, shift: 0 });
+      if (inlineBoxes !== null) inlineBoxes.push({ ascent: markerAscent, descent: markerDescent, fontSize: markerFontSize, shift: 0 });
 
       // Create a style object for the marker span
       const markerStyle = {
@@ -747,9 +866,8 @@ export function positionLines(
       }
     }
 
-    const trailingWidth = spans
-      .slice(trailingStartIndex)
-      .reduce((sum, f) => sum + f.width, 0);
+    let trailingWidth = 0;
+    for (let i = trailingStartIndex; i < spans.length; i++) trailingWidth += spans[i].width;
 
     // browser: where spaces collapse (normal / nowrap / pre-line), CSS removes
     // them at the line end altogether — nothing is painted there, no background
@@ -767,7 +885,8 @@ export function positionLines(
     // Use sum of actual span widths instead of ptLine.width, because
     // ptLine.width may not include gapBefore spaces that were split into
     // separate Span (e.g. "AA" + " A" → [AA][ ][A]).
-    const totalSpanWidth = spans.reduce((sum, f) => sum + f.width, 0);
+    let totalSpanWidth = 0;
+    for (let i = 0; i < spans.length; i++) totalSpanWidth += spans[i].width;
     const effectiveLineWidth = totalSpanWidth - trailingWidth;
 
     // ── X positioning ───────────────────────────────
@@ -810,7 +929,7 @@ export function positionLines(
       if (!isLastLine && slack > 0) {
         // Every space of the line takes an equal share — including spaces
         // inside a run, which pretext hands over inside one text fragment.
-        spans = splitSpacesForJustify(spans, measureText, metricsOf);
+        spans = splitSpacesForJustify(spans, measureText, metricsMap());
         // Count only "stretchable" spaces: type === 'space' and !trailing,
         // one share per space character.
         const stretchableSpaces = spans.filter(
@@ -916,7 +1035,11 @@ export function positionLines(
     //   0.75 (PowerPoint's SVG export matches it within 0.1 pt at 150 / 200%).
     // office: the marker does not size the line (a 150 % bullet leaves the
     // line box at 1.2 × the text — PowerPoint, measured).
-    const maxFontSize = spans.reduce((max, f) => (mode === 'office' && f.type === 'marker' ? max : Math.max(max, f.fontMetrics.fontSize)), 0);
+    let maxFontSize = 0;
+    for (let i = 0; i < spans.length; i++) {
+      const f = spans[i];
+      if (!(office && f.type === 'marker')) maxFontSize = Math.max(maxFontSize, f.fontMetrics.fontSize);
+    }
 
     let lineBoxHeight: number;
     let baseline: number;
@@ -936,7 +1059,7 @@ export function positionLines(
       baseline = lineBoxHeight * baselineRatio;
     } else {
       // Browser: CSS inline formatting (see browserLineBox).
-      ({ height: lineBoxHeight, baseline } = browserLineBox(inlineBoxes, style.lineHeight));
+      ({ height: lineBoxHeight, baseline } = browserLineBox(inlineBoxes!, style.lineHeight));
     }
 
     const startIdx = charIndex;
@@ -967,22 +1090,40 @@ export function positionLines(
       }
     }
 
-    lines.push({
-      x: round2(lineX),
-      y: round2(currentY),
-      width: round2(lineWidth),
-      // browser: a LayoutUnit multiple (1/64) — exact in a double, and the frame
-      // re-accumulates `y` from it, so 2 dp rounding would drift ~0.005px/line.
-      height: mode === 'browser' ? lineBoxHeight : Math.round(lineBoxHeight * 100) / 100,
-      baseline: Math.round(baseline * 100) / 100,
-      ascent: Math.round(maxAscent * 100) / 100,
-      descent: Math.round(maxDescent * 100) / 100,
-      startIndex: startIdx,
-      endIndex: endIdx,
-      alignment: style.alignment,
-      ...(mode === 'office' && hasDecoration(spans) ? { decorations: officeDecorations(spans, metricsOf, baseline) } : {}),
-      spans,
-    });
+    // the same object as before, `decorations` (when present) between
+    // `alignment` and `spans` — without spreading a throwaway object per line
+    const lineHeightOut = mode === 'browser' ? lineBoxHeight : Math.round(lineBoxHeight * 100) / 100;
+    const decorations = office && hasDecoration(spans) ? officeDecorations(spans, metricsMap(), baseline) : undefined;
+    lines.push(decorations !== undefined
+      ? {
+        x: round2(lineX),
+        y: round2(currentY),
+        width: round2(lineWidth),
+        // browser: a LayoutUnit multiple (1/64) — exact in a double, and the frame
+        // re-accumulates `y` from it, so 2 dp rounding would drift ~0.005px/line.
+        height: lineHeightOut,
+        baseline: Math.round(baseline * 100) / 100,
+        ascent: Math.round(maxAscent * 100) / 100,
+        descent: Math.round(maxDescent * 100) / 100,
+        startIndex: startIdx,
+        endIndex: endIdx,
+        alignment: style.alignment,
+        decorations,
+        spans,
+      }
+      : {
+        x: round2(lineX),
+        y: round2(currentY),
+        width: round2(lineWidth),
+        height: lineHeightOut,
+        baseline: Math.round(baseline * 100) / 100,
+        ascent: Math.round(maxAscent * 100) / 100,
+        descent: Math.round(maxDescent * 100) / 100,
+        startIndex: startIdx,
+        endIndex: endIdx,
+        alignment: style.alignment,
+        spans,
+      });
 
 
     currentY += lineBoxHeight;

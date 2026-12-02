@@ -5,6 +5,7 @@ import { describe, test, expect, beforeAll } from 'bun:test';
 import { registerUnifont, makeParagraph, makeTextFrame } from './helpers.ts';
 import { layoutTextFrame } from '@vyaz/core';
 import { applyScale } from '@vyaz/core';
+import { applyScaleExact, exactScaler } from '../src/layout/AutoFitEngine.js';
 beforeAll(async () => {
   await registerUnifont();
 });
@@ -58,5 +59,73 @@ describe('autofit option', () => {
   test('no autofit option → result.autofit is undefined', () => {
     const r = layoutTextFrame(big());
     expect(r.autofit).toBeUndefined();
+  });
+});
+
+describe('applyScale clone semantics', () => {
+  // The scaled copy used to be `JSON.parse(JSON.stringify(frame))`; the faster
+  // clone has to keep every quirk of that round trip, since layout reads it.
+  const viaJson = (frame: any, scale: number) => {
+    const c = JSON.parse(JSON.stringify(frame));
+    for (const p of c.paragraphs) for (const r of p.children) if (typeof r.fontSize === 'number') r.fontSize = Math.round(r.fontSize * scale * 100) / 100;
+    if (c.defaultStyle?.fontSize) c.defaultStyle.fontSize = Math.round(c.defaultStyle.fontSize * scale * 100) / 100;
+    return c;
+  };
+  const json = (v: any) => JSON.stringify(v);
+
+  test('plain frame: same structure and key order, fresh objects', () => {
+    const f: any = big();
+    f.defaultStyle = { fontSize: 13 };
+    const a = applyScale(f, 0.37);
+    expect(json(a)).toBe(json(viaJson(f, 0.37)));
+    expect(a.paragraphs[0]).not.toBe(f.paragraphs[0]);
+    expect(a.paragraphs[0].children[0]).not.toBe(f.paragraphs[0].children[0]);
+  });
+
+  test('undefined / function / non-finite / -0 values follow JSON', () => {
+    const f: any = big();
+    const r = f.paragraphs[0].children[0];
+    r.fontFamily = undefined;
+    r.onClick = () => 1;
+    r.letterSpacing = -0;
+    r.baselineShift = NaN;
+    f.paragraphs[0].style.extra = [undefined, Infinity, () => 0, 1];
+    const a: any = applyScale(f, 0.5);
+    const b = viaJson(f, 0.5);
+    expect(a).toEqual(b);
+    expect(json(a)).toBe(json(b));
+    expect('fontFamily' in a.paragraphs[0].children[0]).toBe(false);
+    expect('onClick' in a.paragraphs[0].children[0]).toBe(false);
+    expect(Object.is(a.paragraphs[0].children[0].letterSpacing, 0)).toBe(true);
+    expect(a.paragraphs[0].children[0].baselineShift).toBeNull();
+    expect(a.paragraphs[0].style.extra).toEqual([null, null, null, 1]);
+  });
+
+  test('toJSON / class instances take the JSON path', () => {
+    const f: any = big();
+    f.meta = { when: new Date(0), m: new Map([[1, 2]]) };
+    const a: any = applyScale(f, 0.5);
+    expect(a.meta).toEqual({ when: '1970-01-01T00:00:00.000Z', m: {} });
+  });
+
+  test('a cycle still throws like JSON.stringify', () => {
+    const f: any = big();
+    f.self = f;
+    expect(() => applyScale(f, 0.5)).toThrow(TypeError);
+  });
+});
+
+describe('exactScaler', () => {
+  test('equals applyScaleExact at every scale, and leaves the source alone', () => {
+    const f: any = big();
+    f.defaultStyle = { fontSize: 13.3333 };
+    f.paragraphs[1].children[0].color = undefined;
+    const before = JSON.stringify(f);
+    const scaler = exactScaler(f);
+    for (const s of [0.1, 0.37, 0.5, 0.94, 0.99]) {
+      expect(JSON.stringify(scaler(s))).toBe(JSON.stringify(applyScaleExact(f, s)));
+      expect(layoutTextFrame(scaler(s))).toEqual(layoutTextFrame(applyScaleExact(f, s)));
+    }
+    expect(JSON.stringify(f)).toBe(before);
   });
 });
