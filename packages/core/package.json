@@ -54,7 +54,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "fontkit": "^2.0.4",
+    "fontkit": "2.0.4",
     "js-yaml": "^5.0.0"
   },
   "optionalDependencies": {

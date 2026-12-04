@@ -32,8 +32,14 @@
  * deltas, a non-integer advance next to non-zero kerning, a font with `morx` —
  * returns `NaN` and the caller shapes with fontkit as before. Values are
  * reproduced in fontkit's own arithmetic (integer font units, same summation
- * order), so the result is bit-identical; `tests/measure/shape-tables.test.ts`
+ * order), so the result is bit-identical; `tests/shape-tables.test.ts`
  * checks that differentially against `layout()` on every fixture font.
+ *
+ * The plan reads fontkit internals (`_layoutEngine`, its GSUB / GPOS
+ * processors' `selectScript` / `lookupsForFeatures`, restructure-decoded
+ * subtables) and mirrors fontkit 2.0.4's shaper semantics — which is why
+ * `fontkit` is pinned to exactly 2.0.4. Bumping it means re-running
+ * `shape-tables.test.ts` (and ideally the system-font differential fuzz).
  */
 
 import { advanceTableOf, type AdvanceTable } from './FontTables.js';
