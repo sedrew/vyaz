@@ -27,7 +27,7 @@ import { fontMetricsProvider, MISSING_GLYPH_FACTOR } from '../measure/FontMetric
 import { FontNotFoundError } from '../measure/FontNotFoundError.js';
 import { codePointAdvance, type FontFace } from '../measure/FontEngine.js';
 import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, sizedFont } from '../measure/FontkitMeasureContext.js';
-import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras, type PieceCache } from './PositioningEngine.js';
+import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras } from './PositioningEngine.js';
 import { assignSourceIndices } from '../utils/sourceIndex.js';
 import { resolveFontFamily, type OnMissingFont } from './resolve-font.js';
 import type { LayoutWarning } from '../types/LayoutTypes.js';
@@ -118,24 +118,6 @@ function getFontMetricsForItem(item: PreparedRichInlineItem, mode?: 'browser' | 
 }
 
 // ── ParagraphLayoutEngine ─────────────────────────────────────────────
-
-/**
- * Per prepared paragraph, the piece widths positioning measured for its
- * fragments (see `positionLines`). A prepared paragraph fixes the text, fonts
- * and measure profile those widths came from; a font registration could still
- * change them, so the map is dropped when the provider's registry changes.
- */
-const pieceCaches = new WeakMap<PreparedRichInline, { generation: number; map: PieceCache }>();
-function pieceCacheOf(prepared: PreparedRichInline): PieceCache {
-  const generation = fontMetricsProvider.registryGeneration;
-  let c = pieceCaches.get(prepared);
-  // a paragraph re-wrapped at very many widths starts over rather than grow without bound
-  if (c === undefined || c.generation !== generation || c.map.size > 2048) {
-    c = { generation, map: new Map() };
-    pieceCaches.set(prepared, c);
-  }
-  return c.map;
-}
 
 type PreparedLevels = Map<string, Map<string, Map<string, Map<string, PreparedRichInline>>>>;
 
@@ -473,7 +455,6 @@ export class ParagraphLayoutEngine {
       listMarkerWidth,
       { justifyLastLine: extras.justifyLastLine, noMarker: extras.noMarker, strut: extras.strut && pretextLines.length === 0 },
       marker,
-      pieceCacheOf(prepared),
     );
 
     // Source indices: spans → their range in the source text; lines tile it.
