@@ -297,7 +297,8 @@ export function shapeRun(
   opts?: { features?: Record<string, boolean>; script?: string; language?: string },
 ): ShapedRun {
   if (!text) return { advanceWidth: 0, glyphs: [] };
-  const run = font._raw.layout(text, opts?.features, opts?.script, opts?.language);
+  // fontkit writes its plan's features into the object it is handed: pass a copy
+  const run = font._raw.layout(text, opts?.features ? { ...opts.features } : undefined, opts?.script, opts?.language);
   const glyphs: ShapedGlyph[] = [];
   let advanceWidth = 0;
   const positions = run.positions ?? [];

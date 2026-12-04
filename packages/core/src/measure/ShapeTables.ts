@@ -155,8 +155,11 @@ function blockSubtable(isGpos: boolean, type: number, sub: any, out: Uint8Array)
     }
   } else {
     switch (type) {
-      case 1: case 2: case 3: case 4: case 8: return coverageGlyphs(sub.coverage, out);
+      case 1: case 2: case 3: case 4: return coverageGlyphs(sub.coverage, out);
       case 5: case 6: break;
+      // 8 (reverse chaining): fontkit 2.0.4 throws on it for every glyph of a run
+      // whose features reach the lookup, and falls back to the unkerned sum — no
+      // table sum can reproduce that, so no shortcut for the font.
       default: return false;
     }
   }
@@ -251,8 +254,9 @@ function contextStarts(chain: boolean, sub: any, st: Starts): boolean {
       rules = (chain ? sub.chainClassSet : sub.classSet)?.[cls];
     }
     if (!rules) {
-      // fontkit: chained → "no rules" (skip); plain context iterates it and throws → leave it to fontkit
-      if (!chain) st.blocked[g] = 1;
+      // fontkit skips a missing class set of a chained format 2 subtable; every
+      // other shape iterates it and throws → leave the glyph to fontkit
+      if (!(chain && sub.version === 2)) st.blocked[g] = 1;
       continue;
     }
     for (const rule of rules) {
@@ -418,7 +422,14 @@ function planFor(raw: any, script: string, featKey: string, features: Record<str
   const key = script + featKey;
   let plan = byKey.get(key);
   if (plan === undefined) {
-    plan = buildPlan(raw, script, features);
+    try {
+      plan = buildPlan(raw, script, features);
+    } catch {
+      // A GSUB / GPOS / GDEF table restructure cannot decode (fontkit itself
+      // throws on it inside layout() and the measure path falls back there):
+      // no shortcut for this font and feature set, and no second attempt.
+      plan = null;
+    }
     byKey.set(key, plan);
   }
   return plan;

@@ -525,7 +525,11 @@ function shapedUnits(raw: any, text: string, noKern: boolean, prof: MeasureProfi
 
 function shapeToUnits(raw: any, text: string, features: Record<string, boolean> | undefined): Units {
   try {
-    const run = raw.layout(text, features);
+    // A copy: fontkit writes every feature of its plan into the object it is
+    // handed (and `kern: true` when positioning), which would then enable them
+    // run-wide — `frac` / `numr` / `dnom` included — on the next run shaped
+    // with the same profile object.
+    const run = raw.layout(text, features ? { ...features } : undefined);
     const glyphs = run.glyphs;
     const positions = run.positions ?? [];
     // layout() maps missing code points to .notdef (glyph id 0). If every
@@ -615,7 +619,14 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     // no `layout()` call. Anything else is shaped once and cached in font units.
     const fk = featureKeyOf(prof, noKern);
     if (!hasShapedUnits(raw, text, fk)) {
-      const fast = shapedWidthFast(raw, scale, q, text, fk, prof.features, noKern);
+      let fast: number;
+      try {
+        fast = shapedWidthFast(raw, scale, q, text, fk, prof.features, noKern);
+      } catch {
+        // a pair table restructure cannot decode: fontkit's layout() throws on
+        // it too and the path below falls back to the advance sum
+        fast = NaN;
+      }
       if (fast === fast) return fast;
     }
     const units = shapedUnits(raw, text, noKern, prof);
