@@ -13,10 +13,12 @@ you get back, and what to re-check. Versions are listed newest first; when you
 skip several, read every section in between. The [changelog](https://github.com/sedrew/vyaz/blob/main/CHANGELOG.md)
 has the full detail and the commits.
 
-## 0.7.0 → 0.7.1
+## 0.7.0 → 0.7.2
 
-Faster layout, same output: no code changes, and nothing in the layout you get
-back moves. The peer ranges stay `^0.7.0`, so 0.7.0 and 0.7.1 packages mix.
+0.7.1 was not published to npm; 0.7.2 is 0.7.1 plus a packaging fix (the
+packages now import under Bun). Faster layout, same output: no code changes,
+and nothing in the layout you get back moves. The peer ranges stay `^0.7.0`,
+so 0.7.0 and 0.7.2 packages mix.
 
 - **`fontkit` is pinned to exactly `2.0.4`** (was `^2.0.4`): the new shaping
   shortcut mirrors that version's shaper. If your app depends on another

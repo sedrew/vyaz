@@ -1,6 +1,6 @@
 {
   "name": "@vyaz/renderer",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "SVG renderer for @vyaz/core layout output — text lines and TableFrame grids, four presets (flat/browser/preserve/glyph), plus registerFont() for keeping engine metrics and document.fonts in sync.",
   "keywords": ["svg", "renderer", "text-layout", "table-layout", "typography"],
   "license": "MIT",
@@ -14,7 +14,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
   "publishConfig": {
     "access": "public"

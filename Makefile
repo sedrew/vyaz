@@ -93,6 +93,14 @@ pack-test: build
 		import('@vyaz/converters').then(m => console.log('  ✅ @vyaz/converters:', Object.keys(m).length, 'exports')); \
 		import('@vyaz/renderer').then(m => console.log('  ✅ @vyaz/renderer:', Object.keys(m).length, 'exports')); \
 	"
+	@# Bun resolves the "bun" export condition (./src/*.ts), Node resolves dist/ —
+	@# both must import from the tarball, not only Node (0.7.0 shipped without src/)
+	@cd $(DIST_TMP) && bun -e " \
+		for (const pkg of ['@vyaz/core', '@vyaz/core/debug', '@vyaz/converters', '@vyaz/renderer']) { \
+			const m = await import(pkg); \
+			console.log('  ✅ ' + pkg + ' (bun):', Object.keys(m).length, 'exports'); \
+		} \
+	"
 	@# Also verify .d.ts shipped in the pack
 	@echo "→ Checking .d.ts in packed tarballs..."
 	@for tgz in $(DIST_TMP)/vyaz-core-*.tgz $(DIST_TMP)/vyaz-converters-*.tgz $(DIST_TMP)/vyaz-renderer-*.tgz; do \
