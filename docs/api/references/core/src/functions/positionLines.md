@@ -2,9 +2,9 @@
 
 # Function: positionLines()
 
-> **positionLines**(`pretextLines`, `items`, `fontMetricsFn`, `style`, `maxWidth`, `startY?`, `mode?`, `measureText`, `tag?`, `listStyle?`, `listIndex?`, `listMarkerWidth?`, `extras?`): `object`
+> **positionLines**(`pretextLines`, `items`, `fontMetricsFn`, `style`, `maxWidth`, `startY?`, `mode?`, `measureText`, `tag?`, `listStyle?`, `listIndex?`, `listMarkerWidth?`, `extras?`, `precomputedMarker?`): `object`
 
-Defined in: [core/src/layout/PositioningEngine.ts:416](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/PositioningEngine.ts#L416)
+Defined in: [core/src/layout/PositioningEngine.ts:441](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/PositioningEngine.ts#L441)
 
 Build Line[] from pretext lines with alignment and metrics.
 
@@ -88,6 +88,12 @@ Build Line[] from pretext lines with alignment and metrics.
 ### extras?
 
 `PositionExtras` = `{}`
+
+### precomputedMarker?
+
+`ListMarkerLayout`
+
+resolveListMarker for these same arguments, when the caller has it already.
 
 ## Returns
 

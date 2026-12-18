@@ -117,6 +117,7 @@
 - [measurePx](functions/measurePx.md)
 - [positionLines](functions/positionLines.md)
 - [setMeasureProfile](functions/setMeasureProfile.md)
+- [setShapeTablesEnabled](functions/setShapeTablesEnabled.md)
 - [shapeRun](functions/shapeRun.md)
 - [splitParagraphAtHardBreaks](functions/splitParagraphAtHardBreaks.md)
 - [splitParagraphByHardBreaks](functions/splitParagraphByHardBreaks.md)

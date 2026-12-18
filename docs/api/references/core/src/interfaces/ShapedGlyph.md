@@ -2,7 +2,7 @@
 
 # Interface: ShapedGlyph
 
-Defined in: [core/src/measure/FontEngine.ts:215](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L215)
+Defined in: [core/src/measure/FontEngine.ts:270](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L270)
 
 One shaped glyph: its id and its post-GPOS advance / offset, in font units.
 
@@ -12,7 +12,7 @@ One shaped glyph: its id and its post-GPOS advance / offset, in font units.
 
 > **glyphId**: `number`
 
-Defined in: [core/src/measure/FontEngine.ts:216](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L216)
+Defined in: [core/src/measure/FontEngine.ts:271](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L271)
 
 ***
 
@@ -20,7 +20,7 @@ Defined in: [core/src/measure/FontEngine.ts:216](https://github.com/sedrew/vyaz/
 
 > **xAdvance**: `number`
 
-Defined in: [core/src/measure/FontEngine.ts:217](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L217)
+Defined in: [core/src/measure/FontEngine.ts:272](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L272)
 
 ***
 
@@ -28,4 +28,4 @@ Defined in: [core/src/measure/FontEngine.ts:217](https://github.com/sedrew/vyaz/
 
 > **xOffset**: `number`
 
-Defined in: [core/src/measure/FontEngine.ts:218](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L218)
+Defined in: [core/src/measure/FontEngine.ts:273](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L273)

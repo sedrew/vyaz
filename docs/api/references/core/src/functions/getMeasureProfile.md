@@ -4,7 +4,7 @@
 
 > **getMeasureProfile**(): [`MeasureProfile`](../interfaces/MeasureProfile.md)
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:139](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L139)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:163](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L163)
 
 The active measurement profile.
 

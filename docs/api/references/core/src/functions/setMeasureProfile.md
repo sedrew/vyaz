@@ -4,7 +4,7 @@
 
 > **setMeasureProfile**(`next`): `void`
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:123](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L123)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:127](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L127)
 
 Install the measurement profile used by every fontkit-backed measure path.
 

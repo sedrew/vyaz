@@ -2,7 +2,7 @@
 
 # Class: ParagraphLayoutEngine
 
-Defined in: [core/src/layout/ParagraphLayoutEngine.ts:181](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L181)
+Defined in: [core/src/layout/ParagraphLayoutEngine.ts:228](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L228)
 
 ## Constructors
 
@@ -10,7 +10,7 @@ Defined in: [core/src/layout/ParagraphLayoutEngine.ts:181](https://github.com/se
 
 > **new ParagraphLayoutEngine**(`cacheMax?`): `ParagraphLayoutEngine`
 
-Defined in: [core/src/layout/ParagraphLayoutEngine.ts:186](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L186)
+Defined in: [core/src/layout/ParagraphLayoutEngine.ts:242](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L242)
 
 #### Parameters
 
@@ -28,7 +28,7 @@ Defined in: [core/src/layout/ParagraphLayoutEngine.ts:186](https://github.com/se
 
 > **clearCache**(): `void`
 
-Defined in: [core/src/layout/ParagraphLayoutEngine.ts:191](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L191)
+Defined in: [core/src/layout/ParagraphLayoutEngine.ts:248](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L248)
 
 Drop all cached prepared-line data (e.g. on document close).
 
@@ -42,7 +42,7 @@ Drop all cached prepared-line data (e.g. on document close).
 
 > **layout**(`paragraph`, `maxWidth`, `yOffset?`, `fontProvider?`, `listStyle?`, `listIndex?`, `listMarkerWidth?`, `wantGlyphAdvances?`, `mode?`, `onMissingFont?`, `markMissingGlyphs?`, `extras?`): [`ParagraphLayoutResult`](../interfaces/ParagraphLayoutResult.md)
 
-Defined in: [core/src/layout/ParagraphLayoutEngine.ts:203](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L203)
+Defined in: [core/src/layout/ParagraphLayoutEngine.ts:290](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L290)
 
 Layout a single paragraph — basic variant.
 
@@ -114,7 +114,7 @@ ParagraphLayoutResult with Line[]
 
 > **layoutGlyph**(`paragraph`, `maxWidth`, `yOffset?`): [`ParagraphLayoutResult`](../interfaces/ParagraphLayoutResult.md)
 
-Defined in: [core/src/layout/ParagraphLayoutEngine.ts:434](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L434)
+Defined in: [core/src/layout/ParagraphLayoutEngine.ts:534](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/ParagraphLayoutEngine.ts#L534)
 
 Layout with per-glyph advance widths filled on every text span
 (SVG "glyph" preset, caret hit-testing).

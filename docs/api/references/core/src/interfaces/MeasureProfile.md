@@ -2,7 +2,7 @@
 
 # Interface: MeasureProfile
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:75](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L75)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:76](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L76)
 
 How widths are computed from the font tables.
 
@@ -19,7 +19,7 @@ How widths are computed from the font tables.
 
 > `optional` **advanceQuantum?**: `number`
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:98](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L98)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:99](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L99)
 
 Round every glyph advance to a multiple of this many px (PowerPoint lays glyphs
 out on a 1/8 pt grid: all 266 glyphs of a Roboto / Times New Roman alphabet at
@@ -32,7 +32,7 @@ to nearest). Kerning is added on top, unrounded. Ignored when unset or 0.
 
 > **engine**: `"advance"` \| `"shape"`
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:76](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L76)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:77](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L77)
 
 ***
 
@@ -40,7 +40,7 @@ Defined in: [core/src/measure/FontkitMeasureContext.ts:76](https://github.com/se
 
 > `optional` **features?**: `Record`\<`string`, `boolean`\>
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:78](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L78)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:79](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L79)
 
 `'shape'` only — OpenType feature overrides, e.g. `{ liga: false }`.
 
@@ -50,7 +50,7 @@ Defined in: [core/src/measure/FontkitMeasureContext.ts:78](https://github.com/se
 
 > `optional` **kernMinSize?**: `number`
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:85](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L85)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:86](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L86)
 
 `'shape'` only — kerning applies just to text at `fontSize >= kernMinSize`
 (smaller text is shaped with `kern: false`). Mirrors DrawingML's
@@ -63,7 +63,7 @@ default is 12pt.
 
 > `optional` **kernRequiresTable?**: `boolean`
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:91](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L91)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:92](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L92)
 
 `'shape'` only — kern only fonts that carry a classic `kern` table. PowerPoint kerns
 Times New Roman / Arial / Calibri (kern table) but never Roboto / Inter (GPOS only):
@@ -75,7 +75,7 @@ measured on Roboto at 11, 16, 20, 24 and 72pt, no pair ever kerns.
 
 > `optional` **opticalSizing?**: `boolean`
 
-Defined in: [core/src/measure/FontkitMeasureContext.ts:104](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L104)
+Defined in: [core/src/measure/FontkitMeasureContext.ts:105](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontkitMeasureContext.ts#L105)
 
 Instance fonts with a free `opsz` axis at the used size, like CSS
 `font-optical-sizing: auto` (see `opticalSizeInstance`). On unless `false`;

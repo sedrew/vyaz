@@ -7,6 +7,80 @@ item when it closes or advances one.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-18
+
+`@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.7.0 → 0.7.1. Speed only:
+layout output is the same as 0.7.0 (goldens unchanged; 11,768 office, browser
+and table layouts byte-identical), no public API removed or changed. Peer
+ranges stay `^0.7.0`.
+
+### Performance
+
+Measured against 0.7.0 on one machine, same input (`bench/0.7.1.txt`):
+
+- **Layout 19–41 % faster** on the standard benches: office deck cold
+  30.2 → 22.0 ms per 1000 frames, warm 14.4 → 9.9 ms; 100k runs cold
+  86 → 53 ms, warm 79 → 50 ms, 1M runs 0.96 → 0.56 s (≈ 1.8M runs/s);
+  101×101 table 113 → 92 ms; a 100k-run resize drag 2.54 → 1.77 s. Heap per
+  cold layout of 100k runs 368 → 302 MB.
+- **A pptx-export-shaped deck up to 3× faster** (new `bench:consumer`: 900
+  small PT Sans boxes × 18 widths, `mode: 'office'`): 172 → 57 µs per layout
+  cold, 77 → 49 µs warm; fontkit `layout()` calls per cold pass
+  107,973 → 1,442. A paragraph of never-seen words 523 → 82 µs, re-wrapping a
+  prepared paragraph 12.4 → 4.3 µs, small tables with explicit
+  `columnWidths` 36 → 12 ms.
+- **Shaping without fontkit for pair-kerning-only text** (`shaping: true`,
+  office `shape` profile). Per run, vyaz decides from the font's
+  GSUB / GPOS / `kern` tables whether fontkit's shaper could do anything but
+  pair kerning; if not, the width is summed from memoised advance and pair
+  tables. Latin / Cyrillic / Greek without ligature or context rules on the
+  run take this path; everything else (ligatures, marks, astral code points,
+  variable-font deltas, `morx`) shapes through fontkit as before; so do fonts
+  whose layout tables fontkit cannot decode (e.g. NotoSansCoptic) and
+  reverse-chaining GSUB. Widths are bit-identical to fontkit's on every
+  fixture font (`shape-tables.test.ts`). (`f0278fc`, `e878d58`)
+- **Shaped runs cached in font units**, independent of size: autofit
+  candidates and new sizes re-sum a cached run instead of re-shaping it. Two
+  generations of 50k runs, Int32-packed for static fonts. (`07038e7`,
+  `0aeb874`)
+- Code-point advances and font / metrics lookups memoised per font instance;
+  one frozen measure profile per option combination; the prepared-paragraph
+  cache keyed on the compiled items, two generations instead of an LRU that
+  re-inserted on every hit. (`249518e`, `8718c47`, `c369c2f`, `fa1246c`,
+  `8f60485`, `44990d9`, `690d942`, `321541b`)
+- No RegExp, closures or throwaway arrays per character / fragment / line in
+  `assignSourceIndices`, `positionLines` and line building; autofit clones the
+  frame once instead of per candidate. (`a19acb8`, `1c31a3b`, `1a6348e`,
+  `3ff3a70`, `1523ed0`, `2467273`)
+- Tables: cells grouped by row once (was O(rows × cells)); no natural-width
+  pass when `columnWidths` are given. (`30d23ce`, `f861eb6`)
+
+### Changed
+
+- **`fontkit` is pinned to exactly `2.0.4`** (was `^2.0.4`). The shaping
+  shortcut mirrors fontkit 2.0.4's shaper and reads its tables; a newer
+  fontkit could silently diverge. An app that also depends on another fontkit
+  version gets a second copy. (`04cbc85`)
+- `positionLines()` takes an optional last `precomputedMarker` (the list
+  marker the caller already resolved); existing calls are unchanged.
+  `setShapeTablesEnabled()` is exported as `@internal` — it turns the
+  shortcut off for differential tests and benches.
+
+### Fixed
+
+- **`measurePx` / `shapeRun` no longer modify the `features` object passed
+  in** — fontkit writes every feature of its plan (and `kern: true`) into the
+  object it is handed; it now gets a copy. (`e878d58`)
+
+### Added
+
+- `bench:consumer` (deck of small office frames, unique / novel paragraphs,
+  re-wrap, small tables) and `bench:kernels` with
+  `experiments/wasm-kernels/`: no_std Rust line-breaking and advance-sum
+  kernels against their JS mirrors. Not wired in — they are < 1 % of a layout
+  call, and under Bun the JIT-ed JS ties them. (`e0f4abd`, `e1343cc`)
+- Docs: README and `bench/README.md` benchmark tables re-measured on 0.7.1.
+
 ## [0.7.0] - 2026-11-05
 
 `@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.6.0 → 0.7.0.
