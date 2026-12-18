@@ -22,7 +22,9 @@ from the test fixture so results don't depend on system fonts.
 
 `BASELINE.txt` — reference numbers captured before the Slice-3 cache/hot-path
 work. `PRETEXT-1.0.txt` — vendored pretext 0.0.8 vs 1.0.0 on one machine, same
-input (the benches are deterministic), sides alternated run by run. Re-run and
+input (the benches are deterministic), sides alternated run by run.
+`0.7.1.txt` — 0.7.0 vs 0.7.1 (measure / layout / table hot-path work), same
+method. Re-run and
 diff after any change to `layout-*`, `ParagraphCompiler`, `PositioningEngine`,
 or the pretext measure path.
 
@@ -53,6 +55,32 @@ installed and restored around each one. `cold` uses fresh paragraph text per
 pass (prepare-cache miss) over a shared vocabulary, `warm` repeats the same
 frames. Both depend on shaped widths surviving between calls; re-run after any
 change to `measurePx`, the measure profile, or the pretext cache keying.
+
+## Consumer-shaped deck
+
+```bash
+bun run bench:consumer                                   # office + browser
+CONSUMER_FRAMES=900 CONSUMER_REPS=18 CONSUMER_MODE=office bun run bench:consumer
+```
+
+`consumer.ts` mirrors a pptx export: ~900 small PT Sans frames (2–5 short
+paragraphs, mixed sizes, a bold run) each laid out 18× at varying widths
+(`deck warm` — same paragraph objects; `deck fresh-text` — new text per
+pass), plus a unique ~30-word paragraph prepared and laid out at two widths
+(`unique-para`, µs per paragraph). PT Sans has a `kern` table, so office mode
+kerns it from 12pt.
+
+## JS vs WASM kernels
+
+```bash
+bun run bench:kernels
+```
+
+`kernels.ts` compares the experimental WASM kernels in
+`experiments/wasm-kernels/` (greedy line breaking, advance + kerning sum)
+with their line-for-line JS mirrors, including the JS↔WASM boundary and the
+cost of copying inputs into linear memory. See that folder's README for the
+numbers and why they are not wired in.
 
 ## Resize
 
@@ -92,8 +120,8 @@ no full-pipeline number to compare it on) — not one race, two different jobs:
 
 | | 50 words | 500 words | 2,000 words | 10,000 words |
 |---|---:|---:|---:|---:|
-| vs. Satori (full pipeline) | 9.2× | 19.6× | 28.5× | 40.0× |
-| vs. textkit (layout only) | 6.6× | 7.6× | 8.6× | 13.1× |
+| vs. Satori (full pipeline) | 10.2× | 24.1× | 32.9× | 38.3× |
+| vs. textkit (layout only) | 8.6× | 14.1× | 18.8× | 21.3× |
 
 Exact ms and output-size figures are in the two tables below.
 
@@ -115,16 +143,16 @@ throws under Bun). Static PT Sans (`bench/fixtures/`, OFL) is registered with
 both engines, since Satori's `opentype.js` fork can't parse variable-font
 `fvar` tables — no `Inter-Variable.ttf` here.
 
-Per word count, `min` of N iterations (median of 4 runs, 2026-11-03; the time
+Per word count, `min` of N iterations (median of 4 runs, 2026-12-18; the time
 ratio is the median of the four runs' ratios) for the full pipeline (parse +
 layout + serialize to SVG for vyaz; `satori()` for Satori) plus output size:
 
 | words | vyaz total | vyaz svg | satori total | satori svg | time ratio | size ratio |
 |---:|---:|---:|---:|---:|---:|---:|
-| 50 | 0.4 ms | 3.9 KB | 4.0 ms | 142 KB | 9.2× | 36.6× |
-| 500 | 1.7 ms | 35.7 KB | 33.0 ms | 1.58 MB | 19.6× | 44.3× |
-| 2,000 | 4.5 ms | 142 KB | 128.7 ms | 6.77 MB | 28.5× | 47.6× |
-| 10,000 | 16.9 ms | 712 KB | 685.0 ms | 35.8 MB | 40.0× | 50.3× |
+| 50 | 0.4 ms | 3.9 KB | 3.7 ms | 142 KB | 10.2× | 36.6× |
+| 500 | 1.3 ms | 35.7 KB | 29.8 ms | 1.58 MB | 24.1× | 44.3× |
+| 2,000 | 3.4 ms | 142 KB | 111.6 ms | 6.77 MB | 32.9× | 47.6× |
+| 10,000 | 15.4 ms | 712 KB | 580.2 ms | 35.8 MB | 38.3× | 50.3× |
 
 **Not an apples-to-apples output**, and the ratios say so, not just "vyaz is
 faster": vyaz emits `<text>`/`<tspan>` referencing the font by name (small,
@@ -160,15 +188,15 @@ which internally shapes every run via fontkit, then runs Knuth-Plass line
 breaking, bidi, script itemization, and justification). See the file's own
 header comment for the full rationale.
 
-`min` of N iterations, median of 4 runs (2026-11-03); the time ratio is the
+`min` of N iterations, median of 4 runs (2026-12-18); the time ratio is the
 median of the four runs' ratios:
 
 | words | vyaz layout | vyaz lines | textkit layout | textkit lines | time ratio |
 |---:|---:|---:|---:|---:|---:|
-| 50 | 0.12 ms | 4 | 0.81 ms | 4 | 6.6× |
-| 500 | 0.68 ms | 38 | 5.17 ms | 38 | 7.6× |
-| 2,000 | 2.23 ms | 150 | 19.27 ms | 150 | 8.6× |
-| 10,000 | 6.74 ms | 750 | 88.52 ms | 750 | 13.1× |
+| 50 | 0.10 ms | 4 | 0.85 ms | 4 | 8.6× |
+| 500 | 0.38 ms | 38 | 5.36 ms | 38 | 14.1× |
+| 2,000 | 1.01 ms | 150 | 19.56 ms | 150 | 18.8× |
+| 10,000 | 4.09 ms | 750 | 86.78 ms | 750 | 21.3× |
 
 Line counts matching across every size is the content-parity check: both
 engines wrap the identical word/style stream to (in this case) the same

@@ -202,6 +202,20 @@ describe.skipIf(!REAL_ARIAL)('empty lines', () => {
     expect(pieces.map((p) => p.endsWithBreak)).toEqual([true, true, true, false]);
     expect(pieces[1].paragraph.children).toEqual([expect.objectContaining({ text: '' })]);
   });
+
+  test('splitParagraphAtHardBreaks: a pre-wrap paragraph with no \\n is one piece of the same runs', () => {
+    const p = para([run('ab  c '), { type: 'inline-box', text: '', inlineWidget: { width: 5, height: 5 } } as TextRun, run(' d')], { whiteSpace: 'pre-wrap' });
+    const [piece, ...rest] = splitParagraphAtHardBreaks(p);
+    expect(rest).toEqual([]);
+    expect(piece.paragraph).toEqual(p);
+    expect(piece.sourceTexts).toEqual(['ab  c ', '￼', ' d']);
+    expect(piece.sourceStart).toBe(0);
+    expect(piece.endsWithBreak).toBe(false);
+    // an empty run, a transform or pre-line collapsing still take the general path
+    expect(splitParagraphAtHardBreaks(para([run('a'), run('')], { whiteSpace: 'pre-wrap' }))[0].paragraph.children).toHaveLength(1);
+    expect(splitParagraphAtHardBreaks(para([run('ab', { textTransform: 'uppercase' })], { whiteSpace: 'pre' }))[0].paragraph.children[0].text).toBe('AB');
+    expect(splitParagraphAtHardBreaks(para([run(' a  b ')], { whiteSpace: 'pre-line' }))[0].paragraph.children[0].text).toBe('a b');
+  });
 });
 
 describe.skipIf(!REAL_ARIAL)('decorations — PowerPoint geometry from the font (office)', () => {

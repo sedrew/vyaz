@@ -42,3 +42,60 @@ describe('createLayoutEngine', () => {
     expect(span(withoutAdv).glyphAdvances).toBeUndefined();
   });
 });
+
+describe('prepared-line cache reuse', () => {
+  // The cache key is rebuilt only when a paragraph's key inputs change; an
+  // in-place edit of the same objects must still be seen.
+  const fresh = (f: ReturnType<typeof frame>) => createLayoutEngine().layout(JSON.parse(JSON.stringify(f)));
+  const same = (a: unknown, b: unknown) => expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+
+  test('editing a run in place (text, size, spacing, white-space) re-prepares', () => {
+    const engine = createLayoutEngine();
+    const f = frame();
+    const run = f.paragraphs[0].children[0] as any;
+    engine.layout(f);
+    run.text = 'Completely different words here';
+    same(engine.layout(f).lines, fresh(f).lines);
+    run.fontSize = 22;
+    same(engine.layout(f).lines, fresh(f).lines);
+    run.letterSpacing = 2;
+    same(engine.layout(f).lines, fresh(f).lines);
+    f.paragraphs[0].style.whiteSpace = 'pre-wrap';
+    run.text = 'spaces   kept   here';
+    same(engine.layout(f).lines, fresh(f).lines);
+  });
+
+  test('every prepare input is in the key: one engine, variants in a row, each as from a fresh engine', () => {
+    const engine = createLayoutEngine();
+    const base = frame();
+    const variants: Array<(r: any, p: any) => void> = [
+      () => {},
+      (r) => { r.textTransform = 'uppercase'; },
+      (r) => { r.script = 'super'; },
+      (r) => { r.letterSpacing = 1.5; },
+      (r) => { r.fontWeight = 'bold'; },
+      (r) => { r.fontStyle = 'italic'; },
+      (r) => { r.fontSize = 9; },
+      (_r, p) => { p.style.overflowWrap = 'break-word'; },
+      (_r, p) => { p.style.whiteSpace = 'pre-wrap'; },
+      (_r, p) => { p.style.hyphenBreak = false; },
+      (_r, p) => { p.style.wordBreak = 'keep-all'; },
+      (_r, p) => { p.children.push({ type: 'inline-box', text: '', fontFamily: 'Unifont', fontSize: 16, inlineWidget: { width: 40, height: 10 } }); },
+      (_r, p) => { p.children.push({ type: 'inline-box', text: '', fontFamily: 'Unifont', fontSize: 16, inlineWidget: { width: 90, height: 10 } }); },
+    ];
+    for (const v of variants) {
+      const f = JSON.parse(JSON.stringify(base));
+      f.width = 120;
+      v(f.paragraphs[0].children[0], f.paragraphs[0]);
+      same(engine.layout(f).lines, fresh(f).lines);
+    }
+  });
+
+  test('adding a run to the same children array re-prepares', () => {
+    const engine = createLayoutEngine();
+    const f = frame();
+    engine.layout(f);
+    f.paragraphs[0].children.push({ ...(f.paragraphs[0].children[0] as any), text: ' and more' });
+    same(engine.layout(f).lines, fresh(f).lines);
+  });
+});

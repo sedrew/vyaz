@@ -13,6 +13,18 @@ you get back, and what to re-check. Versions are listed newest first; when you
 skip several, read every section in between. The [changelog](https://github.com/sedrew/vyaz/blob/main/CHANGELOG.md)
 has the full detail and the commits.
 
+## 0.7.0 → 0.7.1
+
+Faster layout, same output: no code changes, and nothing in the layout you get
+back moves. The peer ranges stay `^0.7.0`, so 0.7.0 and 0.7.1 packages mix.
+
+- **`fontkit` is pinned to exactly `2.0.4`** (was `^2.0.4`): the new shaping
+  shortcut mirrors that version's shaper. If your app depends on another
+  fontkit version, the bundle carries two copies; align on 2.0.4 to keep one.
+- `measurePx()` / `shapeRun()` no longer write fontkit's plan into the
+  `features` object you pass. Code that read features back from that object
+  after a call (unlikely) sees what it passed in.
+
 ## 0.6 → 0.7
 
 The vendored line breaker moved from `@chenglou/pretext` 0.0.8 to 1.0.0. The

@@ -387,6 +387,10 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
     };
   }
 
+  // Every cell's text frame is laid out with the same options (layout never
+  // writes to them).
+  const cellOptions = { mode: options.mode, onMissingFont: options.onMissingFont };
+
   // ── Resolve style + natural (unwrapped) width for every placed cell ────
   for (const p of placed) {
     p.cs = resolveCellStyle(p.cell, table);
@@ -399,9 +403,12 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
       bottom: p.pad.bottom + (bw?.bottom ?? 0),
       left: p.pad.left + (bw?.left ?? 0),
     };
+    // Natural widths only size columns: explicit `columnWidths` need none. (A
+    // cell that cannot be laid out still fails below, in the same cell order.)
+    if (table.columnWidths) continue;
     const naturalWidth = isNestedTable(p.cell.content)
       ? layoutTableFrame(p.cell.content, { mode: options.mode, onMissingFont: options.onMissingFont, _depth: depth + 1 }).width
-      : layoutTextFrame({ ...p.cell.content, width: undefined, wrap: false }, { mode: options.mode, onMissingFont: options.onMissingFont }).content.width;
+      : layoutTextFrame({ ...p.cell.content, width: undefined, wrap: false }, cellOptions).content.width;
     p.natural = naturalWidth + p.inset.left + p.inset.right;
   }
 
@@ -444,7 +451,7 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
       p.nestedTable = nested;
       p.content = placeholderContentFor(nested);
     } else {
-      p.content = layoutTextFrame({ ...p.cell.content, width: contentWidth, wrap: true }, { mode: options.mode, onMissingFont: options.onMissingFont });
+      p.content = layoutTextFrame({ ...p.cell.content, width: contentWidth, wrap: true }, cellOptions);
     }
     p.cellHeight = p.content.content.height + p.inset.top + p.inset.bottom;
   }
@@ -500,11 +507,15 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
     for (let r = 0; r < rowCount; r++) { rowY.push(acc); acc += rowHeights[r] + rowGaps; }
   }
 
+  // Cells by the row they start in, in placement order (was a filter over
+  // every placed cell per row — quadratic in the grid).
+  const placedByRow: Placed[][] = [];
+  for (const p of placed) (placedByRow[p.startRow] ??= []).push(p);
+
   const rows: TableRowLayoutResult[] = table.rows.map((row, ri) => {
     const rs = resolveRowStyle(row, table);
     const rowBorder = resolveBorder(rs);
-    const cells: TableCellLayoutResult[] = placed
-      .filter((p) => p.startRow === ri)
+    const cells: TableCellLayoutResult[] = (placedByRow[ri] ?? [])
       .map((p) => {
         const height = sumSpan(rowHeights, p.startRow, p.rowSpan, rowGaps);
         const available = height - p.inset.top - p.inset.bottom;
@@ -514,12 +525,12 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
 
         let before: TableCellLayoutResult['before'];
         if (p.cell.before) {
-          const bc = layoutTextFrame({ ...p.cell.before, width: undefined, wrap: false }, { mode: options.mode, onMissingFont: options.onMissingFont });
+          const bc = layoutTextFrame({ ...p.cell.before, width: undefined, wrap: false }, cellOptions);
           before = { content: bc, x: cellX + p.inset.left, y: cellY + (height - bc.content.height) / 2 };
         }
         let after: TableCellLayoutResult['after'];
         if (p.cell.after) {
-          const ac = layoutTextFrame({ ...p.cell.after, width: undefined, wrap: false }, { mode: options.mode, onMissingFont: options.onMissingFont });
+          const ac = layoutTextFrame({ ...p.cell.after, width: undefined, wrap: false }, cellOptions);
           after = { content: ac, x: cellX + p.width - p.inset.right - ac.content.width, y: cellY + (height - ac.content.height) / 2 };
         }
 

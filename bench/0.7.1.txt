@@ -1,0 +1,48 @@
+0.7.0 -> 0.7.1 (measure / layout / table hot paths, perf/extra-optimization)
+
+Same machine (Apple M2, Bun 1.4.2), same input on both sides: the benches are
+deterministic and bench/ did not change except consumer.ts, which is new in
+0.7.1 and was copied into the 0.7.0 worktree to run it there. Base: a worktree
+of bb331d3 (main, release 0.7.0). Office and table runs alternated side by
+side; the rest ran side after side. Median of 3-6 runs per side (consumer: 2).
+Layout output is unchanged: goldens, plus 11,768 office / browser / table
+layouts byte-identical to 0.7.0 (eqcheck, merge 372f36e).
+
+  scenario                                     0.7.0       0.7.1      delta
+  ───────────────────────────────────────────  ──────────  ─────────  ──────
+  office cold, 1000 frames                     30.2 ms     22.0 ms    -27%
+  office warm                                  14.4 ms     9.9 ms     -32%
+  throughput 1k runs, layout cold              0.76 ms     0.52 ms    -32%
+  throughput 10k runs, layout cold             7.7 ms      5.0 ms     -35%
+  throughput 100k runs, layout cold            86.3 ms     52.9 ms    -39%
+  throughput 100k runs, layout warm            79.4 ms     49.7 ms    -37%
+  throughput 1M runs, layout cold              0.96 s      0.56 s     -41%
+  heap delta, 100k runs                        368 MB      302 MB     -18%
+  heap delta, 1M runs                          1602 MB     1320 MB    -18%
+  table 51x51, layout                          56.7 ms     46.0 ms    -19%
+  table 101x101, layout                        113 ms      91.9 ms    -19%
+  resize 100k runs, min/step                   75.5 ms     51.7 ms    -32%
+  resize 100k runs, 30-step drag               2.54 s      1.77 s     -31%
+  resize table 50x50, min/step                 11.7 ms     7.4 ms     -37%
+  resize table 100x100, 30-step drag           1.76 s      1.43 s     -19%
+  render flat, 100k runs (control)             56.5 ms     55.3 ms    ~0
+
+bench:consumer (office, PT Sans; a pptx-export-shaped workload):
+
+  scenario                                     0.7.0       0.7.1      delta
+  ───────────────────────────────────────────  ──────────  ─────────  ──────
+  deck cold, 900 frames x 18 widths            172 us/call 56.7 us    -67% (3.0x)
+  deck warm                                    77.3 us     48.5 us    -37%
+  fontkit layout() calls per cold deck pass    107,973     1,442      -99%
+  unique 30-word paragraph, prepare + 2 widths 43 us       23 us      -47%
+  novel-word paragraph, prepare + 2 widths     523 us      82 us      -84% (6.4x)
+  rewrap of a prepared paragraph               12.4 us     4.3 us     -65%
+  60 small tables x 3 layouts, cold            52.0 ms     22.6 ms    -57%
+  same, warm                                   32.5 ms     19.5 ms    -40%
+  same with explicit columnWidths, cold        36.0 ms     11.7 ms    -68%
+  same with explicit columnWidths, warm        31.4 ms     9.4 ms     -70%
+
+Render code did not change. The 1k-run render row of bench:throughput read
+0.90 ms on 3 of 4 0.7.1 runs (0.57 ms on 0.7.0); at 10k-1M runs render is the
+same on both sides, so this is a JIT warm-up effect of the smaller size.
+The 11x11 table (~18 ms, one cold call) is dominated by warm-up on both sides.

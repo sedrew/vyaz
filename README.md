@@ -124,19 +124,21 @@ one thing you have to get right (fonts go to the engine *and* `document.fonts`).
 
 `bun run bench` — a `TextFrame` of N styled runs (~50 runs/paragraph, width 800,
 wrapping), Unifont from the test fixture. `min` of N iterations, median of 4
-runs (every table in this section, 2026-11-03):
+runs (every table in this section, 2026-12-18, 0.7.1):
 
 | runs | layout (cold) | layout (warm cache) | render → SVG |
 |---:|---:|---:|---:|
-| 1,000 | 0.99 ms | 0.81 ms | 0.67 ms |
-| 10,000 | 9.0 ms | 9.4 ms | 7.3 ms |
-| 100,000 | 104 ms | 90 ms | 63 ms |
-| 1,000,000 | 1.04 s | 1.21 s | 1.09 s |
+| 1,000 | 0.52 ms | 0.44 ms | 0.90 ms |
+| 10,000 | 5.0 ms | 5.1 ms | 6.4 ms |
+| 100,000 | 53 ms | 50 ms | 55 ms |
+| 1,000,000 | 0.56 s | 0.65 s | 1.07 s |
 
-≈ **1M styled runs/second** laid out, cold or warm.
+≈ **1.8M styled runs/second** laid out cold, ≈ 2M warm.
 `bench/BASELINE.txt` holds reference numbers — re-run and diff after touching the
 layout hot path. `bench/PRETEXT-1.0.txt` compares vendored pretext 0.0.8 and 1.0.0
-on one machine: layout 13–58 % faster. SVG render is about 3× faster than in 0.6
+on one machine: layout 13–58 % faster. `bench/0.7.1.txt` compares 0.7.0 and
+0.7.1: layout another 19–41 % faster on these benches, up to 3× on a deck of
+small office text boxes, same output. SVG render is about 3× faster than in 0.6
 with byte-identical output (see the [changelog](CHANGELOG.md)).
 
 `bun run bench:tables` — `layoutTableFrame` + `renderTableToSVG` on an R×C
@@ -145,9 +147,9 @@ multiplication-table grid, center-aligned, Unifont. Configurable via env vars
 
 | grid (rows×cols) | cells | layout | render |
 |---:|---:|---:|---:|
-| 11×11 | 121 | 19.0 ms | 2.8 ms |
-| 51×51 | 2,601 | 58.3 ms | 12.4 ms |
-| 101×101 | 10,201 | 130 ms | 42.5 ms |
+| 11×11 | 121 | 18.4 ms | 2.3 ms |
+| 51×51 | 2,601 | 46.0 ms | 11.5 ms |
+| 101×101 | 10,201 | 91.9 ms | 38.9 ms |
 
 `bun run bench:resize` — re-layout cost when only `width` changes (a
 drag-resize), same frame reused each step so the prepare-cache should hit
@@ -156,10 +158,10 @@ both `TextFrame` and `TableFrame`:
 
 | size | min/step (resize) | cold (fresh) | cold/min |
 |---|---:|---:|---:|
-| 10,000 runs (text) | 10.1 ms | 10.5 ms | 1.0× |
-| 100,000 runs (text) | 93.4 ms | 102 ms | 1.1× |
-| 50×50 table (2,601 cells) | 14.5 ms | 20.3 ms | 1.4× |
-| 100×100 table (10,201 cells) | 60.2 ms | 82.8 ms | 1.4× |
+| 10,000 runs (text) | 5.3 ms | 5.7 ms | 1.1× |
+| 100,000 runs (text) | 51.7 ms | 60.4 ms | 1.2× |
+| 50×50 table (2,601 cells) | 7.4 ms | 9.6 ms | 1.3× |
+| 100×100 table (10,201 cells) | 39.3 ms | 43.8 ms | 1.1× |
 
 The prepare-cache's win here is modest — most of a resize's cost is line
 re-breaking and (for tables) the two-pass column/row re-measurement, neither
@@ -178,8 +180,8 @@ to compare it on):
 
 | | 50 words | 500 words | 2,000 words | 10,000 words |
 |---|---:|---:|---:|---:|
-| vs. Satori (full pipeline) | 9.2× | 19.6× | 28.5× | 40.0× |
-| vs. textkit (layout only) | 6.6× | 7.6× | 8.6× | 13.1× |
+| vs. Satori (full pipeline) | 10.2× | 24.1× | 32.9× | 38.3× |
+| vs. textkit (layout only) | 8.6× | 14.1× | 18.8× | 21.3× |
 
 Exact ms and output-size figures, plus what each number actually includes:
 [`bench/README.md`](bench/README.md#vs-satori--vs-react-pdftextkit).

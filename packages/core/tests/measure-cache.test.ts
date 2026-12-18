@@ -6,9 +6,9 @@
  * must survive that round trip (no re-shaping the same word per text box) and
  * must never be served to a layout running under a different profile.
  */
-import { describe, test, expect, beforeAll } from 'bun:test';
+import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import { registerFixtureFonts } from './helpers.ts';
-import { layoutTextFrame, fontMetricsProvider, measurePx, clearMeasureCache } from '@vyaz/core';
+import { layoutTextFrame, fontMetricsProvider, measurePx, clearMeasureCache, setShapeTablesEnabled } from '@vyaz/core';
 import type { MeasureProfile } from '../src/measure/FontkitMeasureContext.js';
 import type { LayoutOptions } from '../src/layout/TextFrameLayoutEngine.js';
 
@@ -51,6 +51,10 @@ const widths = (text: string, options: LayoutOptions) =>
   layoutTextFrame(frame(text), options).lines.map((l) => l.spans.map((s) => s.width));
 
 describe('measurePx shaped-width cache', () => {
+  // These pin the cache of fontkit `layout()` results; this text would otherwise
+  // take the precompiled shortcut (ShapeTables.ts) and never shape at all.
+  beforeAll(() => setShapeTablesEnabled(false));
+  afterAll(() => setShapeTablesEnabled(true));
   const shape: MeasureProfile = { engine: 'shape' };
   const noKern: MeasureProfile = { engine: 'shape', features: { kern: false } };
 
@@ -80,6 +84,43 @@ describe('measurePx shaped-width cache', () => {
     expect(at(12, shape)).toBeCloseTo(kerned / 2, 6);
     // same profile by value, different object → same entry
     expect(countShaping(() => at(24, { engine: 'shape' }))).toBe(0);
+  });
+
+  test('a new size re-sums the cached run: no re-shape, same width as a cold measure', () => {
+    clearMeasureCache();
+    const font = raw();
+    const grid: MeasureProfile = { engine: 'shape', advanceQuantum: 0.125 };
+    const at = (size: number, prof: MeasureProfile) => measurePx(font, size / font.unitsPerEm, size, 'Wave Tomato', prof);
+    at(24, shape);
+    at(24, grid);
+    const sizes = [7.5, 11, 13.3333, 17.28, 40];
+    let warm: number[] = [];
+    const calls = countShaping(() => {
+      warm = sizes.flatMap((s) => [at(s, shape), at(s, grid)]);
+    });
+    expect(calls).toBe(0);
+    const cold = sizes.flatMap((s) => {
+      clearMeasureCache();
+      const a = at(s, shape);
+      clearMeasureCache();
+      return [a, at(s, grid)];
+    });
+    expect(warm).toEqual(cold);
+  });
+
+  test('kern on / off below kernMinSize are separate runs', () => {
+    clearMeasureCache();
+    const font = raw();
+    const thresh: MeasureProfile = { engine: 'shape', kernMinSize: 12 };
+    const at = (size: number) => measurePx(font, size / font.unitsPerEm, size, 'Wave Tomato', thresh);
+    const big = at(24);
+    const small = at(10);
+    clearMeasureCache();
+    expect(at(10)).toBe(small);
+    expect(at(24)).toBe(big);
+    // below the threshold the run is unkerned: same as an explicit kern:false profile
+    clearMeasureCache();
+    expect(small).toBe(measurePx(font, 10 / font.unitsPerEm, 10, 'Wave Tomato', noKern));
   });
 
   test('clearMeasureCache() forces a re-measure', () => {

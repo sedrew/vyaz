@@ -2,7 +2,7 @@
 
 # Interface: LayoutOptions
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:232](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L232)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:278](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L278)
 
 Options for [layoutTextFrame](../functions/layoutTextFrame.md).
 
@@ -12,7 +12,7 @@ Options for [layoutTextFrame](../functions/layoutTextFrame.md).
 
 > `optional` **advanceQuantum?**: `number`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:281](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L281)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:327](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L327)
 
 Round every glyph advance to a multiple of this many pt. Defaults to `0.125` in
 `mode: 'office'` (PowerPoint's 1/8 pt glyph grid — all 266 glyphs of a measured
@@ -24,7 +24,7 @@ Roboto / Times New Roman alphabet sat on it) and to none elsewhere; `0` turns it
 
 > `optional` **autofit?**: `boolean` \| \{ `minFontSize?`: `number`; \}
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:251](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L251)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:297](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L297)
 
 Shrink every run's `fontSize` proportionally until the content fits the
 frame box. `true` uses defaults; an object bounds the minimum size.
@@ -37,7 +37,7 @@ The chosen scale is reported on `result.autofit`, on PowerPoint's 1%
 
 > `optional` **glyphAdvances?**: `boolean`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:238](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L238)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:284](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L284)
 
 Fill `Span.glyphAdvances` on every text span. Needed only by the SVG
 `glyph` preset and by caret hit-testing; off by default because it costs
@@ -49,7 +49,7 @@ O(chars) font lookups + allocation on every layout.
 
 > `optional` **kernMinSize?**: `number`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:275](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L275)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:321](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L321)
 
 With shaping on, kern only text at this size (pt) and up. Defaults to `12` when
 `shaping` is left unset in `mode: 'office'` (PowerPoint's default `kern="1200"`); no
@@ -61,7 +61,7 @@ threshold when `shaping: true` is passed explicitly.
 
 > `optional` **markMissingGlyphs?**: `boolean`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:297](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L297)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:343](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L343)
 
 Fill `Span.notdefRanges` on every text span — the character ranges no
 registered font covers. The SVG `glyph` preset always does this (it
@@ -76,7 +76,7 @@ viewer's fallback. Cheap: a cmap lookup per character, no glyph objects.
 
 > `optional` **mode?**: `"browser"` \| `"office"`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:244](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L244)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:290](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L290)
 
 Metric mode for this layout, overriding the provider's global mode:
   - `'browser'` (default) — CSS/Chrome line-box, hhea ascent/descent
@@ -88,7 +88,7 @@ Metric mode for this layout, overriding the provider's global mode:
 
 > `optional` **onMissingFont?**: `"throw"` \| `"substitute"`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:258](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L258)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:304](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L304)
 
 What to do when none of a run's `fontFamily` entries are registered:
   - `'throw'` (default) — raise `FontNotFoundError`
@@ -101,7 +101,7 @@ What to do when none of a run's `fontFamily` entries are registered:
 
 > `optional` **shaping?**: `boolean`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:269](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L269)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:315](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L315)
 
 Measure widths through fontkit's `layout()` — GPOS kerning + GSUB ligatures
 — instead of the default per-code-point advance sum. Applies to line
@@ -118,7 +118,7 @@ override either way (an explicit `true` kerns every font at every size).
 
 > `optional` **textBoxPadding?**: `number`
 
-Defined in: [core/src/layout/TextFrameLayoutEngine.ts:288](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L288)
+Defined in: [core/src/layout/TextFrameLayoutEngine.ts:334](https://github.com/sedrew/vyaz/blob/main/packages/core/src/layout/TextFrameLayoutEngine.ts#L334)
 
 Extra width (pt) added once to `textBox.width` — the widest line, not every line, and
 not the wrap decision. A box sized exactly to the measured text still wraps its last

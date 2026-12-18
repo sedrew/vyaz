@@ -16,6 +16,8 @@
     "bench:tables": "bun run bench/table-throughput.ts",
     "bench:resize": "bun run bench/resize.ts",
     "bench:office": "bun run bench/office.ts",
+    "bench:consumer": "bun run bench/consumer.ts",
+    "bench:kernels": "bun run bench/kernels.ts",
     "bench:satori": "bun run bench/vs-satori.ts",
     "bench:textkit": "bun run bench/vs-textkit.ts",
     "docs:dev": "cd docs && bunx vitepress dev",
@@ -25,7 +27,7 @@
   "devDependencies": {
     "@playwright/test": "^1.63.0",
     "@react-pdf/textkit": "^7.0.1",
-    "fontkit": "^2.0.4",
+    "fontkit": "2.0.4",
     "linkedom": "^0.18.13",
     "pptxgenjs": "^4.0.1",
     "satori": "^0.33.4",

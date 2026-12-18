@@ -2,7 +2,7 @@
 
 # Interface: ShapedRun
 
-Defined in: [core/src/measure/FontEngine.ts:222](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L222)
+Defined in: [core/src/measure/FontEngine.ts:277](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L277)
 
 Result of [shapeRun](../functions/shapeRun.md): total advance + per-glyph detail, in font units.
 
@@ -12,7 +12,7 @@ Result of [shapeRun](../functions/shapeRun.md): total advance + per-glyph detail
 
 > **advanceWidth**: `number`
 
-Defined in: [core/src/measure/FontEngine.ts:224](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L224)
+Defined in: [core/src/measure/FontEngine.ts:279](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L279)
 
 Sum of every glyph's xAdvance after kerning / ligature substitution.
 
@@ -22,4 +22,4 @@ Sum of every glyph's xAdvance after kerning / ligature substitution.
 
 > **glyphs**: [`ShapedGlyph`](ShapedGlyph.md)[]
 
-Defined in: [core/src/measure/FontEngine.ts:225](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L225)
+Defined in: [core/src/measure/FontEngine.ts:280](https://github.com/sedrew/vyaz/blob/main/packages/core/src/measure/FontEngine.ts#L280)

@@ -283,7 +283,9 @@ the first render measures against a fallback and looks wrong until it re-runs.
 
 ### Bundlers
 
-`@vyaz/core` pulls in `fontkit`; Node-only helpers (`get-system-fonts`,
+`@vyaz/core` pulls in `fontkit`, pinned to exactly 2.0.4 (its shaping shortcut
+mirrors that version's shaper; an app on another fontkit version bundles two
+copies). Node-only helpers (`get-system-fonts`,
 `@napi-rs/canvas`) are behind dynamic imports and tree-shake out of a browser
 build. With Vite, nothing special is needed. `renderToSVG` has no Node
 dependencies.

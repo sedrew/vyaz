@@ -24,8 +24,9 @@
  */
 
 import type { FontFace } from './FontEngine.js';
-import { MISSING_GLYPH_FACTOR, opticalSizeInstance } from './FontEngine.js';
+import { MISSING_GLYPH_FACTOR, opticalSizeInstance, codePointAdvance } from './FontEngine.js';
 import { FontNotFoundError } from './FontNotFoundError.js';
+import { shapedWidthFast } from './ShapeTables.js';
 
 // ── Contract ─────────────────────────────────────────────────────────────
 
@@ -119,10 +120,33 @@ function profileKeyOf(p: MeasureProfile): string {
   return `${widthKey(p)}|${p.opticalSizing === false ? 'N' : ''}\u0001`;
 }
 
+/** Keys of frozen profiles — a frozen profile cannot change under its key. */
+const frozenProfileKeys = new WeakMap<MeasureProfile, string>();
+
 /** Install the measurement profile used by every fontkit-backed measure path. */
 export function setMeasureProfile(next: MeasureProfile): void {
   profile = next;
-  profileKey = profileKeyOf(next);
+  const known = frozenProfileKeys.get(next);
+  if (known !== undefined) {
+    profileKey = known;
+  } else if (Object.isFrozen(next) && (next.features === undefined || Object.isFrozen(next.features))) {
+    profileKey = profileKeyOf(next);
+    frozenProfileKeys.set(next, profileKey);
+  } else {
+    profileKey = profileKeyOf(next);
+  }
+}
+
+/**
+ * Put back a profile together with the key {@link getMeasureProfileKey} gave
+ * for it, without re-deriving the key — for a caller that saved both and ran
+ * nothing in between that could have changed the profile object.
+ *
+ * @internal
+ */
+export function restoreMeasureProfile(saved: MeasureProfile, savedKey: string): void {
+  profile = saved;
+  profileKey = savedKey;
 }
 
 /**
@@ -307,36 +331,65 @@ function hasKernTable(raw: any): boolean {
 const SHAPE_CACHE_MAX_ENTRIES = 200_000;
 /** Longer strings are rarely measured twice and would make for heavy keys. */
 const SHAPE_CACHE_MAX_TEXT = 256;
-let shapeCache = new WeakMap<object, Map<string, Map<string, number>>>();
+// font → profile key → size → scale → text → px. Sizes and scales key their
+// maps as numbers (Map's SameValueZero matches the old `${size}|${scale}`
+// string key, -0 / NaN included) — no number-to-string per lookup.
+let shapeCache = new WeakMap<object, Map<string, Map<number, Map<number, Map<string, number>>>>>();
 let shapeCacheSize = 0;
 const widthKeys = new WeakMap<MeasureProfile, string>();
-// The last (font, scale, size, profile) looked up: consecutive calls mostly repeat it.
+// The last two (font, scale, size, profile) looked up: consecutive calls mostly
+// repeat one, and pretext alternates a kerned and an unkerned profile when it
+// probes kerning with the space.
 let lastRaw: unknown = null;
 let lastScale = 0;
 let lastSize = 0;
 let lastProf: MeasureProfile | null = null;
 let lastWidths: Map<string, number> | null = null;
+let prevRaw: unknown = null;
+let prevScale = 0;
+let prevSize = 0;
+let prevProf: MeasureProfile | null = null;
+let prevWidths: Map<string, number> | null = null;
 
 function shapeWidths(raw: object, scale: number, fontSize: number, prof: MeasureProfile): Map<string, number> {
   if (lastWidths !== null && raw === lastRaw && scale === lastScale && fontSize === lastSize && prof === lastProf) {
     return lastWidths;
   }
-  let byVariant = shapeCache.get(raw);
-  if (byVariant === undefined) {
-    byVariant = new Map();
-    shapeCache.set(raw, byVariant);
+  let widths: Map<string, number> | undefined;
+  if (prevWidths !== null && raw === prevRaw && scale === prevScale && fontSize === prevSize && prof === prevProf) {
+    widths = prevWidths;
+  } else {
+    let byProfile = shapeCache.get(raw);
+    if (byProfile === undefined) {
+      byProfile = new Map();
+      shapeCache.set(raw, byProfile);
+    }
+    let pk = widthKeys.get(prof);
+    if (pk === undefined) {
+      pk = widthKey(prof);
+      widthKeys.set(prof, pk);
+    }
+    let bySize = byProfile.get(pk);
+    if (bySize === undefined) {
+      bySize = new Map();
+      byProfile.set(pk, bySize);
+    }
+    let byScale = bySize.get(fontSize);
+    if (byScale === undefined) {
+      byScale = new Map();
+      bySize.set(fontSize, byScale);
+    }
+    widths = byScale.get(scale);
+    if (widths === undefined) {
+      widths = new Map();
+      byScale.set(scale, widths);
+    }
   }
-  let pk = widthKeys.get(prof);
-  if (pk === undefined) {
-    pk = widthKey(prof);
-    widthKeys.set(prof, pk);
-  }
-  const variant = `${pk}|${fontSize}|${scale}`;
-  let widths = byVariant.get(variant);
-  if (widths === undefined) {
-    widths = new Map();
-    byVariant.set(variant, widths);
-  }
+  prevRaw = lastRaw;
+  prevScale = lastScale;
+  prevSize = lastSize;
+  prevProf = lastProf;
+  prevWidths = lastWidths;
   lastRaw = raw;
   lastScale = scale;
   lastSize = fontSize;
@@ -349,7 +402,11 @@ function shapeWidths(raw: object, scale: number, fontSize: number, prof: Measure
 export function clearMeasureCache(): void {
   shapeCache = new WeakMap();
   shapeCacheSize = 0;
+  unitsYoung = new WeakMap();
+  unitsOld = new WeakMap();
+  unitsYoungSize = 0;
   lastRaw = lastProf = lastWidths = null;
+  prevRaw = prevProf = prevWidths = null;
 }
 
 /**
@@ -381,7 +438,11 @@ export function measurePx(
   if (px === undefined) {
     px = computePx(raw, scale, fontSize, text, prof);
     if (++shapeCacheSize > SHAPE_CACHE_MAX_ENTRIES) {
-      clearMeasureCache();
+      // drop the pixel widths only: the font-unit runs are bounded on their own
+      shapeCache = new WeakMap();
+      shapeCacheSize = 0;
+      lastRaw = lastProf = lastWidths = null;
+      prevRaw = prevProf = prevWidths = null;
       shapeWidths(raw, scale, fontSize, prof).set(text, px);
       shapeCacheSize = 1;
     } else {
@@ -391,41 +452,186 @@ export function measurePx(
   return px;
 }
 
+// Shaped glyph runs in font units, font → (features, kern on/off) → text →
+// [base₀, shaped₀, base₁, shaped₁, …] (base NaN for a `.notdef`), or a marker
+// that the run told nothing (every glyph `.notdef`, or the shaper threw).
+// `layout()` takes no size: one run serves every size and advance grid, so an
+// autofit candidate or a new run size re-sums cached advances instead of
+// re-shaping. The pixel sum below is the same arithmetic, in the same order, on
+// the same numbers as summing straight off the fresh run.
+type Units = Float64Array | Int32Array;
+const UNSHAPED: Float64Array = new Float64Array(0);
+/** `.notdef` marker in an integer run (no glyph advances that far below zero). */
+const NOTDEF_I32 = -0x80000000;
+/**
+ * Two generations of at most this many runs each: a full young generation
+ * retires the old one (no cliff where every run is dropped at once).
+ */
+const SHAPE_UNITS_GENERATION = 50_000;
+let unitsYoung = new WeakMap<object, Map<string, Map<string, Units>>>();
+let unitsOld = new WeakMap<object, Map<string, Map<string, Units>>>();
+let unitsYoungSize = 0;
+/** Per profile: [feature key, feature key with kerning off]. */
+const featureKeys = new WeakMap<MeasureProfile, [string, string]>();
+
+function featureKeyOf(prof: MeasureProfile, noKern: boolean): string {
+  let k = featureKeys.get(prof);
+  if (k === undefined) {
+    const base = prof.features ? JSON.stringify(prof.features) : '';
+    k = [base, base + '\u0001nk'];
+    featureKeys.set(prof, k);
+  }
+  return noKern ? k[1] : k[0];
+}
+
+function runsOf(gen: WeakMap<object, Map<string, Map<string, Units>>>, raw: object, fk: string): Map<string, Units> {
+  let byFeatures = gen.get(raw);
+  if (byFeatures === undefined) {
+    byFeatures = new Map();
+    gen.set(raw, byFeatures);
+  }
+  let runs = byFeatures.get(fk);
+  if (runs === undefined) {
+    runs = new Map();
+    byFeatures.set(fk, runs);
+  }
+  return runs;
+}
+
+/** Whether a font-unit run for `text` is cached in either generation. */
+function hasShapedUnits(raw: object, text: string, fk: string): boolean {
+  return unitsYoung.get(raw)?.get(fk)?.has(text) === true || unitsOld.get(raw)?.get(fk)?.has(text) === true;
+}
+
+function shapedUnits(raw: any, text: string, noKern: boolean, prof: MeasureProfile): Units {
+  const fk = featureKeyOf(prof, noKern);
+  let runs = runsOf(unitsYoung, raw, fk);
+  let units = runs.get(text);
+  if (units !== undefined) return units;
+  units = unitsOld.get(raw)?.get(fk)?.get(text);
+  if (units === undefined) units = shapeToUnits(raw, text, noKern ? { ...prof.features, kern: false } : prof.features);
+  if (text.length <= SHAPE_CACHE_MAX_TEXT) {
+    if (unitsYoungSize >= SHAPE_UNITS_GENERATION) {
+      unitsOld = unitsYoung;
+      unitsYoung = new WeakMap();
+      unitsYoungSize = 0;
+      runs = runsOf(unitsYoung, raw, fk);
+    }
+    runs.set(text, units);
+    unitsYoungSize++;
+  }
+  return units;
+}
+
+function shapeToUnits(raw: any, text: string, features: Record<string, boolean> | undefined): Units {
+  try {
+    // A copy: fontkit writes every feature of its plan into the object it is
+    // handed (and `kern: true` when positioning), which would then enable them
+    // run-wide — `frac` / `numr` / `dnom` included — on the next run shaped
+    // with the same profile object.
+    const run = raw.layout(text, features ? { ...features } : undefined);
+    const glyphs = run.glyphs;
+    const positions = run.positions ?? [];
+    // layout() maps missing code points to .notdef (glyph id 0). If every
+    // shaped glyph is .notdef the run told us nothing — the caller falls
+    // through to the per-code-point estimate rather than trusting a box width.
+    if (!(glyphs.length > 0 && glyphs.some((g: any) => g.id !== 0))) return UNSHAPED;
+    const out = new Float64Array(glyphs.length * 2);
+    let integral = true;
+    for (let i = 0; i < glyphs.length; i++) {
+      if (glyphs[i].id === 0) {
+        out[2 * i] = NaN;
+        continue;
+      }
+      const base = glyphs[i].advanceWidth ?? 0;
+      const shaped = positions[i]?.xAdvance ?? base;
+      out[2 * i] = base;
+      out[2 * i + 1] = shaped;
+      if (integral && !(isInt32(base) && isInt32(shaped))) integral = false;
+    }
+    if (!integral) return out;
+    // A static font's advances and kerning are whole font units: half the memory.
+    const packed = new Int32Array(out.length);
+    for (let i = 0; i < out.length; i += 2) {
+      if (out[i] !== out[i]) {
+        packed[i] = NOTDEF_I32;
+      } else {
+        packed[i] = out[i];
+        packed[i + 1] = out[i + 1];
+      }
+    }
+    return packed;
+  } catch {
+    // Complex-script shaper threw — fall back to the advance sum.
+    return UNSHAPED;
+  }
+}
+
+/** An integer that round-trips through Int32 exactly and is not the `.notdef` marker (-0 excluded). */
+function isInt32(v: number): boolean {
+  return (v | 0) === v && v !== NOTDEF_I32 && !Object.is(v, -0);
+}
+
+/** Σ px of a run in font units — see {@link computePx}; Float64 runs mark `.notdef` with NaN. */
+function sumUnitsF64(units: Float64Array, scale: number, fontSize: number, q: number): number {
+  let px = 0;
+  for (let i = 0; i < units.length; i += 2) {
+    const base = units[i];
+    // A missing code point (.notdef, glyph 0) gets the same estimate as in
+    // the per-code-point sum, not the .notdef box advance — or a text with
+    // one measures differently whole and in pieces (pretext reads that
+    // difference as kerning with the space).
+    if (base !== base) {
+      px += fontSize * MISSING_GLYPH_FACTOR;
+      continue;
+    }
+    const shaped = units[i + 1];
+    // grid-snapped base advance + unrounded kerning (xAdvance − advanceWidth)
+    px += q ? Math.round((base * scale) / q) * q + (shaped - base) * scale : shaped * scale;
+  }
+  return px;
+}
+
+/** {@link sumUnitsF64} for a run packed as Int32 (`.notdef` = NOTDEF_I32). */
+function sumUnitsI32(units: Int32Array, scale: number, fontSize: number, q: number): number {
+  let px = 0;
+  for (let i = 0; i < units.length; i += 2) {
+    const base = units[i];
+    if (base === NOTDEF_I32) {
+      px += fontSize * MISSING_GLYPH_FACTOR;
+      continue;
+    }
+    const shaped = units[i + 1];
+    px += q ? Math.round((base * scale) / q) * q + (shaped - base) * scale : shaped * scale;
+  }
+  return px;
+}
+
 function computePx(raw: any, scale: number, fontSize: number, text: string, prof: MeasureProfile): number {
   const q = prof.advanceQuantum ? prof.advanceQuantum : 0;
-  const snap = (px: number) => (q ? Math.round(px / q) * q : px);
 
   if (prof.engine === 'shape') {
-    try {
-      const noKern =
-        (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
-        (prof.kernRequiresTable === true && !hasKernTable(raw));
-      const features = noKern ? { ...prof.features, kern: false } : prof.features;
-      const run = raw.layout(text, features);
-      const positions = run.positions ?? [];
-      let px = 0;
-      for (let i = 0; i < run.glyphs.length; i++) {
-        // A missing code point (.notdef, glyph 0) gets the same estimate as in
-        // the per-code-point sum, not the .notdef box advance — or a text with
-        // one measures differently whole and in pieces (pretext reads that
-        // difference as kerning with the space).
-        if (run.glyphs[i].id === 0) {
-          px += fontSize * MISSING_GLYPH_FACTOR;
-          continue;
-        }
-        const base = run.glyphs[i].advanceWidth ?? 0;
-        const shaped = positions[i]?.xAdvance ?? base;
-        // grid-snapped base advance + unrounded kerning (xAdvance − advanceWidth)
-        px += q ? snap(base * scale) + (shaped - base) * scale : shaped * scale;
+    const noKern =
+      (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
+      (prof.kernRequiresTable === true && !hasKernTable(raw));
+    // A run not shaped yet: the precompiled shortcut (ShapeTables.ts) when no
+    // GSUB and only pair kerning can touch it — the same sum, bit for bit, with
+    // no `layout()` call. Anything else is shaped once and cached in font units.
+    const fk = featureKeyOf(prof, noKern);
+    if (!hasShapedUnits(raw, text, fk)) {
+      let fast: number;
+      try {
+        fast = shapedWidthFast(raw, scale, q, text, fk, prof.features, noKern);
+      } catch {
+        // a pair table restructure cannot decode: fontkit's layout() throws on
+        // it too and the path below falls back to the advance sum
+        fast = NaN;
       }
-      // layout() maps missing code points to .notdef (glyph id 0). If every
-      // shaped glyph is .notdef the run told us nothing — fall through to the
-      // per-code-point estimate rather than trusting a box-width advance.
-      if (run.glyphs.length > 0 && run.glyphs.some((g: any) => g.id !== 0)) {
-        return px;
-      }
-    } catch {
-      // Complex-script shaper threw — fall back to the advance sum.
+      if (fast === fast) return fast;
+    }
+    const units = shapedUnits(raw, text, noKern, prof);
+    if (units !== UNSHAPED) {
+      return units instanceof Int32Array ? sumUnitsI32(units, scale, fontSize, q) : sumUnitsF64(units, scale, fontSize, q);
     }
   }
 
@@ -434,8 +640,8 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     const cp = text.codePointAt(i)!;
     // `glyphForCodePoint` never returns null — an unmapped code point yields
     // `.notdef`, whose box advance is not what a browser fallback paints.
-    const advance = raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth : null;
-    width += advance != null ? snap(advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
+    const advance = codePointAdvance(raw, cp);
+    width += advance != null ? (q ? Math.round((advance * scale) / q) * q : advance * scale) : fontSize * MISSING_GLYPH_FACTOR;
     if (cp > 0xffff) i++;
   }
   return width;
