@@ -1,6 +1,6 @@
 {
   "name": "@vyaz/converters",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Convert a formatted-HTML fragment or Markdown into a @vyaz/core TextFrame — inline formatting, lists, tables (colspan/rowspan, nested tables), images/SVG as inline boxes, clickable links.",
   "keywords": ["html", "markdown", "text-layout", "table-layout", "converter", "svg"],
   "license": "MIT",
@@ -14,7 +14,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
   "publishConfig": {
     "access": "public"

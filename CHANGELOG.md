@@ -7,6 +7,22 @@ item when it closes or advances one.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-18
+
+`@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.7.1 → 0.7.2. 0.7.1 was
+not published to npm: from 0.7.0 the next published version is 0.7.2, which
+carries everything listed under 0.7.1 too. Peer ranges stay `^0.7.0`.
+
+### Fixed
+
+- **Bun could not import the published packages.** The `"bun"` export
+  condition points at `./src/*.ts`, but `files` shipped only `dist/` (and
+  `bin/`), so under Bun `import '@vyaz/core'` failed with
+  `Cannot find module '@vyaz/core'`; Node was fine (it takes `dist/`). `src/`
+  is now in `files` of all three packages, so Bun runs the sources, as it does
+  inside this monorepo, and Node keeps `dist/`. `make pack-test` now also
+  imports every package (and `@vyaz/core/debug`) from the tarballs under Bun.
+
 ## [0.7.1] - 2026-12-18
 
 `@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.7.0 → 0.7.1. Speed only:
