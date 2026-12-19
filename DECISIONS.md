@@ -132,3 +132,32 @@ frozen in `tests/overflow-wrap-option.test.ts`.
 office mode (no behavioural difference was found that would justify a
 fourth value); making `'break-word'` the office default (breaks intrinsic
 probes and the "default unchanged" rule).
+
+## 7. `TableCell.before` overlapping the cell content — proposal only
+
+**Decision.** No code change. `before` keeps being painted at
+`cell.x + contentInset.left` (the content's own x), vertically centred, and
+`after` right-anchored, without contributing to column width — as
+documented on `TableCell.before`.
+
+**Proposal (opt-in, default unchanged).** A per-cell style field
+`TableCellStyle.slots?: 'overlay' | 'reserve'` (cascading from
+`defaultCellStyle`, default `'overlay'` = today):
+
+- `'reserve'` lays `before` / `after` out first and adds their natural width
+  plus an optional `slotGap` (default 0) to the left / right content inset,
+  so the content starts after the marker. The reserved width also counts in
+  the natural-width pass, so auto-sized columns grow to fit marker + text.
+- `contentInset` (added for item 2) already carries the final inset, so
+  `renderTableToSVG` would need no change beyond what it does now.
+
+This is what both targets do: CSS `::before` as an inline box (or a list
+marker with `list-style-position: inside`) pushes the text; in PowerPoint
+the equivalent is a bullet with a hanging indent (`marL` + `indent`) or a
+larger cell margin — the marker never sits on top of the text. Vertical
+centring would stay as is (PowerPoint bullets sit on the first baseline, so
+a `'baseline'` vertical mode could be a later addition).
+
+**Alternatives.** A table-wide option (less flexible: icon columns and
+plain columns are usually mixed in one table); changing the default
+(breaks documented behaviour and every table golden that uses `before`).
