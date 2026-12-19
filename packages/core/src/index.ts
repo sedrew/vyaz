@@ -17,6 +17,7 @@
 export type {
   TextFrame,
   Paragraph,
+  ParagraphEndRunStyle,
   ParagraphStyle,
   TextRun,
   InlineWidget,

@@ -629,7 +629,23 @@ export interface Paragraph {
    * still apply as the rule's own vertical margin.
    */
   rule?: { thickness: number; color: string };
+  /**
+   * Style of the paragraph's end mark — DrawingML `a:endParaRPr`. It sizes the
+   * lines that have no run of their own to take a size from:
+   *
+   * - an empty paragraph (`children: []`), which otherwise falls back to
+   *   `DEFAULT_TEXT_STYLE.fontSize`;
+   * - the trailing empty line after a final `\n` in `mode: 'office'`, which
+   *   otherwise takes the style of the run holding that `\n`.
+   *
+   * With a `fontFamily`, the line is laid out with that font's real metrics;
+   * without one, only `fontSize` is used. Lines with text are not affected.
+   */
+  endRunStyle?: ParagraphEndRunStyle;
 }
+
+/** {@link Paragraph.endRunStyle} — the run properties of a paragraph's end mark. */
+export type ParagraphEndRunStyle = Partial<Pick<TextRun, 'fontFamily' | 'fontSize' | 'fontWeight' | 'fontStyle'>>;
 
 // ── Multi-column config ─────────────────────────────────────────────────
 

@@ -20,7 +20,7 @@
  *   4. If frame.height is set, lines overflow to next column when colHeight exceeded
  *   5. If no frame.height, columns are infinite (all lines stay in column 0)
  */
-import type { TextFrame, ListStyle, VerticalAlignment, Paragraph, WritingMode } from '../types/Document.js';
+import type { TextFrame, ListStyle, VerticalAlignment, Paragraph, WritingMode, TextRun } from '../types/Document.js';
 import { DEFAULT_TEXT_STYLE } from '../types/Document.js';
 import type { Line, LayoutWarning } from '../types/LayoutTypes.js';
 import { paragraphLayoutEngine, ParagraphLayoutEngine } from './ParagraphLayoutEngine.js';
@@ -593,9 +593,19 @@ function flowLayout(
           contentWidth: maxWidth,
         };
       }
-      // No run to take a size from: the default font size. office: PowerPoint's
-      // 1.2 × size line box, baseline at OFFICE_BASELINE_RATIO.
-      const fontSize = DEFAULT_TEXT_STYLE.fontSize ?? 12;
+      // The end mark's style (`a:endParaRPr`) with a family: a strut line in
+      // that font, exactly like the empty piece after a final `\n`.
+      const end = p.endRunStyle;
+      if (end?.fontFamily !== undefined) {
+        return layoutSingleParagraph(
+          { ...p, children: [{ ...(end as TextRun), type: 'text', text: '' }] },
+          maxWidth, pIdx, listIndex, listMarkerWidth, { ...extras, strut: true },
+        );
+      }
+      // No run to take a size from: the end mark's size, else the default font
+      // size. office: PowerPoint's 1.2 × size line box, baseline at
+      // OFFICE_BASELINE_RATIO.
+      const fontSize = end?.fontSize ?? DEFAULT_TEXT_STYLE.fontSize ?? 12;
       const lineHeight = p.style.lineHeight;
       const office = (mode ?? fontMetricsProvider.getMode()) === 'office';
       const lineHeightPx = office ? Math.round(1.2 * fontSize * lineHeight * 100) / 100 : Math.round(fontSize * lineHeight);
@@ -648,6 +658,16 @@ function flowLayout(
     const pieces = splitParagraphAtHardBreaks(p);
     const hasHardBreak = pieces.length > 1;
     if (!officeMode && hasHardBreak && isEmptyPiece(pieces[pieces.length - 1].paragraph)) pieces.pop();
+    // office: the empty line after a final \n takes the end mark's style
+    // (`a:endParaRPr`) when the paragraph declares one.
+    const endStyle = p.endRunStyle;
+    if (endStyle && hasHardBreak) {
+      const last = pieces[pieces.length - 1];
+      if (isEmptyPiece(last.paragraph) && last.paragraph.children.length > 0) {
+        const run = last.paragraph.children[0] as TextRun;
+        pieces[pieces.length - 1] = { ...last, paragraph: { ...last.paragraph, children: [{ ...run, ...endStyle, text: '' } as TextRun] } };
+      }
+    }
     const subParagraphs = pieces.map((piece) => piece.paragraph);
 
     // Available inline size: colWidth if columns; otherwise the frame's inline

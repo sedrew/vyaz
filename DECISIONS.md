@@ -83,3 +83,24 @@ explicitly — works, but every caller has to know all three; a numeric
 `unitsPerPt` scale (more general, but `'px'` is the only real second unit and
 a number invites mistakes). Converting explicit values too was rejected: it
 would silently change callers who already pass px values.
+
+## 4. End-of-paragraph style (`a:endParaRPr`)
+
+**Decision.** New optional `Paragraph.endRunStyle`
+(`fontFamily` / `fontSize` / `fontWeight` / `fontStyle`). It sizes an empty
+paragraph (`children: []`) and, in `mode: 'office'`, the empty line after a
+final `\n`. With a `fontFamily` the empty line is laid out as a strut in that
+font (real metrics, a zero-width span carrying the style); with `fontSize`
+only, the existing fallback line box is built from that size instead of
+`DEFAULT_TEXT_STYLE.fontSize`. Lines that contain text ignore it.
+
+**Why.** PowerPoint takes the height of an empty line from the paragraph's
+end mark; vyaz used 12 for every empty paragraph, so a blank line in 9 pt or
+20 pt text was the wrong height and everything below it moved.
+
+**Alternatives.** A full `Partial<TextRun>` (colour, decoration… have no
+effect on an empty line); applying the end style to the last line with text
+too (Word does, PowerPoint's behaviour for a non-empty line was not
+verified, and it would change existing layouts); a frame-level default
+(less precise than per paragraph, which is what DrawingML stores).
+`@vyaz/converters` does not set it yet.
