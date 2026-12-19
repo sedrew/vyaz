@@ -1,0 +1,121 @@
+name: Release
+
+# Publishes @vyaz/core, @vyaz/renderer and @vyaz/converters to npm and JSR
+# when a version tag is pushed:
+#
+#   git tag v0.8.1 <merge-commit> && git push origin v0.8.1
+#
+# The tag must equal the version in every package.json and deno.json (the
+# release commit bumps them; see CHANGELOG). The CI legs run first; nothing
+# is published unless they pass.
+#
+# No tokens: both registries trust this workflow through GitHub OIDC.
+#   - npm: each package has a Trusted Publisher (sedrew/vyaz, release.yml)
+#     on npmjs.com; npm >= 11.5.1 exchanges the OIDC token and attaches
+#     provenance.
+#   - JSR: each package is linked to sedrew/vyaz in its jsr.io settings.
+#
+# Re-running is safe: a version that is already on npm is skipped, and
+# `jsr publish` skips versions that are already on JSR.
+
+on:
+  push:
+    tags: ['v*']
+  # re-run for an existing tag: Actions → Release → Run workflow, and pick
+  # the tag (not a branch) under "Use workflow from"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches every package.json and deno.json
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ "$REF_TYPE" = tag ] || { echo "::error::run this on a tag, not $REF_TYPE $TAG"; exit 1; }
+          want="${TAG#v}"
+          bad=0
+          for f in packages/{core,renderers,converters}/{package,deno}.json; do
+            got=$(node -p "require('./$f').version")
+            echo "$f: $got"
+            [ "$got" = "$want" ] || { echo "::error file=$f::version $got, tag $TAG"; bad=1; }
+          done
+          exit $bad
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  npm:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: npm >= 11.5.1 (trusted publishing)
+        run: npm install -g npm@^11.5.1 && npm --version
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run build
+
+      # core first: renderer and converters declare it as a peer
+      - name: Publish core, renderer, converters
+        run: |
+          for dir in core renderers converters; do
+            name=$(node -p "require('./packages/$dir/package.json').name")
+            version=$(node -p "require('./packages/$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm, skipping"
+              continue
+            fi
+            (cd "packages/$dir" && npm publish --access public --provenance)
+          done
+
+  jsr:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # the JSR publish resolves npm: imports through node_modules
+      - run: bun install --frozen-lockfile
+
+      # root deno.json is a workspace: publishes all three in dependency order
+      - run: npx jsr publish
