@@ -46,7 +46,25 @@ export function makeFontToken(run: TextRun, effectiveFontSize: number): string {
   const fontStyle = run.fontStyle || DEFAULT_TEXT_STYLE.fontStyle || 'normal';
   const fontWeight = normalizeFontWeight(run.fontWeight ?? DEFAULT_TEXT_STYLE.fontWeight);
   const fontFamily = run.fontFamily || DEFAULT_TEXT_STYLE.fontFamily || 'Arial';
-  return `${fontStyle} ${fontWeight} ${effectiveFontSize}px ${fontFamily}`;
+  return `${fontStyle} ${fontWeight} ${effectiveFontSize}px ${fontFamilyToken(fontFamily)}`;
+}
+
+/**
+ * The family list of a CSS `font` shorthand. A name holding a quote or a
+ * backslash (`Odd 'Name'`) is written as a CSS string (`"Odd 'Name'"`), so
+ * the measure context reads it back unchanged; every other name is written
+ * bare, exactly as before (the token is part of cache keys).
+ */
+export function fontFamilyToken(family: string | readonly string[]): string {
+  if (typeof family === 'string') return quoteFamilyIfNeeded(family);
+  let out = '';
+  for (let i = 0; i < family.length; i++) out += (i ? ',' : '') + quoteFamilyIfNeeded(family[i]);
+  return out;
+}
+
+const NEEDS_QUOTING = /["'\\]/;
+function quoteFamilyIfNeeded(name: string): string {
+  return NEEDS_QUOTING.test(name) ? `"${name.replace(/["\\]/g, '\\$&')}"` : name;
 }
 
 /**

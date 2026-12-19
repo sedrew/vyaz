@@ -286,10 +286,7 @@ function parseFont(spec: string): ParsedFont | null {
   if (!px) return null;
 
   const size = Number.parseFloat(px[1]);
-  const families = px[2]
-    .split(',')
-    .map((name) => name.trim().replace(/^["']|["']$/g, ''))
-    .filter((name) => name.length > 0);
+  const families = parseFamilyList(px[2]);
   if (families.length === 0) return null;
 
   let weight = 'normal';
@@ -301,6 +298,48 @@ function parseFont(spec: string): ParsedFont | null {
   }
 
   return { families, weight, style, size };
+}
+
+/**
+ * Split a CSS family list on the commas outside quotes. A fully quoted entry
+ * (`"Odd 'Name'"`, `'Segoe UI'`) is unquoted and unescaped; a bare one is
+ * kept as written — a quote *inside* a bare name (`Odd 'Name'`) is part of the
+ * name, not a delimiter.
+ */
+function parseFamilyList(list: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const n = list.length;
+  while (i < n) {
+    while (i < n && /\s/.test(list[i])) i++;
+    if (i >= n) break;
+    const q = list[i];
+    let name: string | null = null;
+    if (q === '"' || q === "'") {
+      // a quoted string, then only whitespace up to the next comma / end
+      let j = i + 1;
+      let buf = '';
+      while (j < n && list[j] !== q) {
+        if (list[j] === '\\' && j + 1 < n) j++;
+        buf += list[j++];
+      }
+      let k = j + 1;
+      while (k < n && /\s/.test(list[k])) k++;
+      if (j < n && (k >= n || list[k] === ',')) {
+        name = buf;
+        i = k + 1;
+      }
+    }
+    if (name === null) {
+      // bare name: up to the next comma
+      let j = list.indexOf(',', i);
+      if (j < 0) j = n;
+      name = list.slice(i, j).trim();
+      i = j + 1;
+    }
+    if (name.length > 0) out.push(name);
+  }
+  return out;
 }
 
 // ── fontkit backend ──────────────────────────────────────────────────────

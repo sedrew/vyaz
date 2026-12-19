@@ -21,7 +21,7 @@ import type { IFontMetricsProvider } from '../types/FontTypes.js';
 import type { ParagraphLayoutResult, Span } from '../types/LayoutTypes.js';
 
 type NotdefRange = NonNullable<Span['notdefRanges']>[number];
-import { compileParagraph, preservesSpaces, sourceTextOf } from '../compile/ParagraphCompiler.js';
+import { compileParagraph, fontFamilyToken, preservesSpaces, sourceTextOf } from '../compile/ParagraphCompiler.js';
 import type { PreparedRichInlineItem } from '../compile/ParagraphCompiler.js';
 import { fontMetricsProvider, MISSING_GLYPH_FACTOR } from '../measure/FontMetricsProvider.js';
 import { FontNotFoundError } from '../measure/FontNotFoundError.js';
@@ -330,7 +330,7 @@ export class ParagraphLayoutEngine {
         );
         if (family !== (st.fontFamily as unknown as string)) {
           (st as { fontFamily: string }).fontFamily = family;
-          item.font = `${st.fontStyle || 'normal'} ${st.fontWeight} ${item.metadata.effectiveFontSize}px ${family}`;
+          item.font = `${st.fontStyle || 'normal'} ${st.fontWeight} ${item.metadata.effectiveFontSize}px ${fontFamilyToken(family)}`;
         }
         if (warning) warnings.push({ ...warning, runIndex: item.metadata.originalRunIndex });
       }
