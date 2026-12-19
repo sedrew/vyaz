@@ -227,3 +227,19 @@ describe('renderTableToSVG', () => {
     expect(svg.indexOf('B')).toBeLessThan(svg.indexOf('inner'));
   });
 });
+
+describe('renderTableToSVG — cell text options reach the SVG', () => {
+  test('glyph preset: a cell paints the same glyph positions as the plain frame', async () => {
+    const { layoutTextFrame } = await import('@vyaz/core');
+    const { renderToSVG } = await import('../src/SVGRenderer.js');
+    const frame = makeTextFrame([makeParagraph('Grid quantum test', { fontFamily: 'Unifont', fontSize: 13 })]);
+    const opts = { glyphAdvances: true, advanceQuantum: 0.75 };
+    const table: TableFrame = { rows: [{ cells: [{ content: frame, style: { paddings: 0 } }] }], columnWidths: [400] };
+    const svg = renderTableToSVG(layoutTableFrame(table, opts), { preset: 'glyph' });
+    const plain = layoutTextFrame({ ...frame, width: 400, wrap: true }, opts);
+    const plainSvg = renderToSVG(plain, { preset: 'glyph', sizing: 'frame', width: 400, height: plain.content.height });
+    const xs = (s: string) => (s.match(/<tspan[^>]* x="([^"]+)"/) ?? [])[1];
+    expect(xs(plainSvg)).toBeDefined();
+    expect(xs(svg)).toBe(xs(plainSvg));
+  });
+});

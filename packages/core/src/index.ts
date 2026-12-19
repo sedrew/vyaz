@@ -106,7 +106,7 @@ export type { TextFrameLayoutResult, LayoutOptions, AutofitOutcome, FrameTransfo
 
 // ── Table Layout Engine — @beta ──────────────────────────────────────────
 export { layoutTableFrame } from './layout/TableLayoutEngine.js';
-export type { TableLayoutResult, TableRowLayoutResult, TableCellLayoutResult, TableLayoutOptions, ResolvedBorder } from './layout/TableLayoutEngine.js';
+export type { TableLayoutResult, TableRowLayoutResult, TableCellLayoutResult, TableLayoutOptions, TableTextLayoutOptions, ResolvedBorder } from './layout/TableLayoutEngine.js';
 export type { OnMissingFont } from './layout/resolve-font.js';
 
 // ── Autofit — stable ───────────────────────────────────────────────────

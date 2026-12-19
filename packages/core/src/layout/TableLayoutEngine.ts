@@ -48,7 +48,7 @@
  * not a real document.
  */
 import type { TableFrame, TableRow, TableCell, TableCellStyle, TableRowStyle, BorderStyles, Widths, ColorsOnWidth, BorderLineCap } from '../types/TableTypes.js';
-import type { TextFrameLayoutResult } from './TextFrameLayoutEngine.js';
+import type { TextFrameLayoutResult, LayoutOptions } from './TextFrameLayoutEngine.js';
 import type { TextFrame, VerticalAlignment } from '../types/Document.js';
 import { layoutTextFrame } from './TextFrameLayoutEngine.js';
 import { resolveWidths, resolveColors, resolvePatterns, resolveShapes, type Side } from '../utils/sides.js';
@@ -143,7 +143,17 @@ export interface TableLayoutResult {
   rows: TableRowLayoutResult[];
 }
 
-export interface TableLayoutOptions {
+/**
+ * The {@link LayoutOptions} a table forwards, unchanged, to every cell's text
+ * layout (content, `before` / `after`, the natural-width pass and nested
+ * tables), so cell text measures exactly as it would in a plain text frame.
+ */
+export type TableTextLayoutOptions = Pick<
+  LayoutOptions,
+  'glyphAdvances' | 'shaping' | 'kernMinSize' | 'advanceQuantum' | 'textBoxPadding' | 'markMissingGlyphs'
+>;
+
+export interface TableLayoutOptions extends TableTextLayoutOptions {
   mode?: 'browser' | 'office';
   /**
    * What to do when a cell's `fontFamily` isn't registered — forwarded to
@@ -163,6 +173,9 @@ export interface TableLayoutOptions {
 }
 
 const MAX_NESTED_TABLE_DEPTH = 50;
+
+/** Keys of {@link TableTextLayoutOptions}, forwarded to every cell. */
+const TEXT_OPTION_KEYS = ['glyphAdvances', 'shaping', 'kernMinSize', 'advanceQuantum', 'textBoxPadding', 'markMissingGlyphs'] as const satisfies readonly (keyof TableTextLayoutOptions)[];
 
 /** `TableCell.content` discriminator — a `TableFrame` has `rows`, a `TextFrame` has `paragraphs`. */
 function isNestedTable(content: TextFrame | TableFrame): content is TableFrame {
@@ -388,8 +401,13 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
   }
 
   // Every cell's text frame is laid out with the same options (layout never
-  // writes to them).
-  const cellOptions = { mode: options.mode, onMissingFont: options.onMissingFont };
+  // writes to them): the table's mode / font policy plus every text option the
+  // caller passed, so a cell measures like a plain text frame would.
+  const cellOptions: LayoutOptions = { mode: options.mode, onMissingFont: options.onMissingFont };
+  for (const k of TEXT_OPTION_KEYS) {
+    if (options[k] !== undefined) (cellOptions as Record<string, unknown>)[k] = options[k];
+  }
+  const nestedOptions = (): TableLayoutOptions => ({ ...(cellOptions as TableLayoutOptions), _depth: depth + 1 });
 
   // ── Resolve style + natural (unwrapped) width for every placed cell ────
   for (const p of placed) {
@@ -407,7 +425,7 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
     // cell that cannot be laid out still fails below, in the same cell order.)
     if (table.columnWidths) continue;
     const naturalWidth = isNestedTable(p.cell.content)
-      ? layoutTableFrame(p.cell.content, { mode: options.mode, onMissingFont: options.onMissingFont, _depth: depth + 1 }).width
+      ? layoutTableFrame(p.cell.content, nestedOptions()).width
       : layoutTextFrame({ ...p.cell.content, width: undefined, wrap: false }, cellOptions).content.width;
     p.natural = naturalWidth + p.inset.left + p.inset.right;
   }
@@ -446,7 +464,7 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
     if (isNestedTable(p.cell.content)) {
       const nested = layoutTableFrame(
         { ...p.cell.content, width: contentWidth },
-        { mode: options.mode, onMissingFont: options.onMissingFont, _depth: depth + 1 },
+        nestedOptions(),
       );
       p.nestedTable = nested;
       p.content = placeholderContentFor(nested);
