@@ -40,3 +40,27 @@ kerning threshold and padding; `glyphAdvances` never reached cells, so the
 `autofit`, which has no meaning for a cell measured twice); forward only the
 four options named in the report (`shaping` and `markMissingGlyphs` have the
 same problem, so they are included).
+
+## 2. Office border model for table cells
+
+**Decision.** New `TableLayoutOptions.cellBorders: 'inset' | 'overlay'`,
+default `'inset'` (the existing CSS border-box behaviour). Under `'overlay'`
+the content is inset by the padding (cell margins) only: a border neither
+moves the text nor adds to the measured column width / row height. The
+result gets an additive `TableCellLayoutResult.contentInset` (always set by
+`layoutTableFrame`, typed optional so hand-built results still compile) and
+`renderTableToSVG` places cell content by it, falling back to padding +
+border when it is absent. The option is forwarded to nested tables.
+
+**Why.** PowerPoint draws cell borders on the cell edge and positions text by
+`marL/marR/marT/marB` alone. A separate option, not `mode: 'office'`, keeps
+the default output of every existing caller (including office-mode callers)
+unchanged.
+
+**Alternatives.** Tie it to `mode: 'office'` (changes office-mode tables for
+existing users); a per-cell style field (the model is a property of the
+target application, not of one cell). Border *painting* is unchanged: the
+stroke still sits inside the cell box, while PowerPoint centres it on the
+grid line. For hairline borders (¼–1 pt) the difference is below a point;
+centring the stroke would change the table's outer size and every table
+golden, so it was left for a separate, opt-in change.

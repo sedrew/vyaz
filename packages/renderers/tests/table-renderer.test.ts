@@ -243,3 +243,18 @@ describe('renderTableToSVG — cell text options reach the SVG', () => {
     expect(xs(svg)).toBe(xs(plainSvg));
   });
 });
+
+describe("renderTableToSVG — cellBorders: 'overlay'", () => {
+  const bordered = (): TableFrame => ({
+    rows: [{ cells: [cell('x', { style: { paddings: [3, 5], borderWidths: 4, borderColors: '#000' } })] }],
+  });
+  test('text is painted at the padding origin, the border still painted', () => {
+    const svg = renderTableToSVG(layoutTableFrame(bordered(), { cellBorders: 'overlay' }));
+    expect(svg).toContain('<g transform="translate(5 3)">');
+    expect(svg).toContain('stroke-width="4"');
+  });
+  test("default 'inset': padding + border", () => {
+    const svg = renderTableToSVG(layoutTableFrame(bordered()));
+    expect(svg).toContain('<g transform="translate(9 7)">');
+  });
+});

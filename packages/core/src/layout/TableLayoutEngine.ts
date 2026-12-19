@@ -16,8 +16,10 @@
  *                       natural width doesn't already fit (never shrink).
  *   3. per-cell content — laid out once at its final (possibly multi-column)
  *                       width, inset by padding *and* border width (border-box
- *                       model — a border never overlaps the text); same
- *                       deficit-widen rule for row heights and rowSpan cells.
+ *                       model — a border never overlaps the text; with
+ *                       `cellBorders: 'overlay'` by padding alone, as in
+ *                       PowerPoint); same deficit-widen rule for row heights
+ *                       and rowSpan cells.
  *   4. position        — column/row offsets accumulated from final sizes.
  *
  * `table.width`/`table.height` (both optional) scale the *final* colWidths/
@@ -79,6 +81,14 @@ export interface TableCellLayoutResult {
   height: number;
   /** Resolved padding box (inside the border, if any). */
   padding: { top: number; right: number; bottom: number; left: number };
+  /**
+   * Offset of the content box from the cell box, per side — where the cell's
+   * text was laid out and where a renderer paints it. `padding` + border width
+   * under the default `cellBorders: 'inset'`; `padding` alone under
+   * `'overlay'` (PowerPoint: the border does not move the text). Always set
+   * by `layoutTableFrame`; optional only so results built by hand still type.
+   */
+  contentInset?: { top: number; right: number; bottom: number; left: number };
   /** Extra Y offset inside the padding box from `verticalAlign` (0 for `'top'`). */
   verticalOffset: number;
   /** `TableCellStyle.cx`/`cy` — an additional px nudge on top of padding/alignment. Default `0`. */
@@ -163,6 +173,21 @@ export interface TableLayoutOptions extends TableTextLayoutOptions {
    * a caller wanting them should lay out a cell's `TextFrame` itself).
    */
   onMissingFont?: 'throw' | 'substitute';
+  /**
+   * How a cell border relates to the cell's text:
+   *   - `'inset'` (default) — CSS `box-sizing: border-box`: the border sits
+   *     inside the cell box and pushes the content in by its width, on top of
+   *     the padding (a border never overlaps the text).
+   *   - `'overlay'` — PowerPoint / DrawingML tables: the border is drawn on
+   *     the cell edge and the text is placed by the padding (cell margins)
+   *     alone — a border of any width neither moves the text nor grows the
+   *     row or column.
+   *
+   * The border is painted the same way under both; only the content inset
+   * (`TableCellLayoutResult.contentInset`) and the measured sizes differ.
+   * Forwarded to nested tables.
+   */
+  cellBorders?: 'inset' | 'overlay';
   /**
    * Internal nested-table recursion counter — do not set this yourself.
    * `layoutTableFrame` increments it on every recursive call (a `TableCell`
@@ -307,7 +332,7 @@ interface Placed {
   cs: ResolvedCellStyle;
   pad: { top: number; right: number; bottom: number; left: number };
   border?: ResolvedBorder;
-  /** padding + border width per side — the actual content inset (border-box model). */
+  /** padding (+ border width under `cellBorders: 'inset'`) per side — the actual content inset. */
   inset: { top: number; right: number; bottom: number; left: number };
   natural: number;
   width: number;
@@ -407,14 +432,21 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
   for (const k of TEXT_OPTION_KEYS) {
     if (options[k] !== undefined) (cellOptions as Record<string, unknown>)[k] = options[k];
   }
-  const nestedOptions = (): TableLayoutOptions => ({ ...(cellOptions as TableLayoutOptions), _depth: depth + 1 });
+  const overlayBorders = options.cellBorders === 'overlay';
+  const nestedOptions = (): TableLayoutOptions => ({
+    ...(cellOptions as TableLayoutOptions),
+    ...(options.cellBorders !== undefined ? { cellBorders: options.cellBorders } : {}),
+    _depth: depth + 1,
+  });
 
   // ── Resolve style + natural (unwrapped) width for every placed cell ────
   for (const p of placed) {
     p.cs = resolveCellStyle(p.cell, table);
     p.pad = resolveWidths(p.cs.paddings, DEFAULT_PADDING);
     p.border = resolveBorder(p.cs);
-    const bw = p.border?.widths;
+    // 'overlay' (PowerPoint): the border is drawn over the cell edge — only
+    // the padding (cell margins) insets the content.
+    const bw = overlayBorders ? undefined : p.border?.widths;
     p.inset = {
       top: p.pad.top + (bw?.top ?? 0),
       right: p.pad.right + (bw?.right ?? 0),
@@ -558,6 +590,7 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
           width: p.width,
           height,
           padding: p.pad,
+          contentInset: { ...p.inset },
           verticalOffset,
           cx: p.cs.cx,
           cy: p.cs.cy,
