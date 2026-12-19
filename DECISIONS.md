@@ -64,3 +64,22 @@ stroke still sits inside the cell box, while PowerPoint centres it on the
 grid line. For hairline borders (¼–1 pt) the difference is below a point;
 centring the stroke would change the table's outer size and every table
 golden, so it was left for a separate, opt-in change.
+
+## 3. Units of the office constants
+
+**Decision.** New `LayoutOptions.units: 'pt' | 'px'` (default `'pt'`, the old
+behaviour), also forwarded by tables. It only scales the `mode: 'office'`
+*defaults*: `advanceQuantum` 0.125 → 1/6, `kernMinSize` 12 → 16,
+`textBoxPadding` 1 → 4/3 under `'px'` (96 dpi). Explicit option values are
+in the caller's unit already and are never converted; browser mode has no
+pt constants and ignores it.
+
+**Why.** Layout is unit-agnostic, but these three constants are PowerPoint
+values in points; a px caller got a 1/8 px grid, kerning from 9 pt and a
+0.75 pt padding.
+
+**Alternatives.** Exported px constants (`OFFICE_*_PX`) the caller passes
+explicitly — works, but every caller has to know all three; a numeric
+`unitsPerPt` scale (more general, but `'px'` is the only real second unit and
+a number invites mistakes). Converting explicit values too was rejected: it
+would silently change callers who already pass px values.

@@ -227,6 +227,10 @@ const OFFICE_ADVANCE_QUANTUM = 0.125;
  * leaves a visible margin for any remaining measurement noise.
  */
 const OFFICE_TEXTBOX_PADDING = 1.0;
+/** Caller units per pt, for the office defaults above (CSS px: 96 / 72). */
+function unitsPerPt(units: LayoutOptions['units']): number {
+  return units === 'px' ? 96 / 72 : 1;
+}
 
 /**
  * The measure profile `runFlow` installs for a layout, one frozen object per
@@ -333,6 +337,24 @@ export interface LayoutOptions {
    */
   textBoxPadding?: number;
   /**
+   * Unit of every length in this layout — font sizes, frame sizes and the
+   * explicit `kernMinSize` / `advanceQuantum` / `textBoxPadding` alike. Only
+   * the **`mode: 'office'` defaults** depend on it, because they are
+   * PowerPoint constants defined in points:
+   *
+   * | default            | `'pt'` (default) | `'px'` (96 dpi, 1pt = 4/3 px) |
+   * | ------------------ | ---------------- | ----------------------------- |
+   * | `advanceQuantum`   | 0.125            | 1/6 ≈ 0.1667                  |
+   * | `kernMinSize`      | 12               | 16                            |
+   * | `textBoxPadding`   | 1                | 4/3 ≈ 1.333                   |
+   *
+   * `'pt'` keeps the previous behaviour. A caller that lays out in CSS px and
+   * leaves the office defaults on should pass `'px'`; otherwise it gets a
+   * 1/8 px grid and kerning from 9 pt. Explicit option values are never
+   * converted — they are already in the caller's unit.
+   */
+  units?: 'pt' | 'px';
+  /**
    * Fill `Span.notdefRanges` on every text span — the character ranges no
    * registered font covers. The SVG `glyph` preset always does this (it
    * resolves the same font anyway); set this to get it for the flat / browser
@@ -394,7 +416,8 @@ export function runFlow(
   // never kerns, `advanceQuantum: 0` turns the grid off. Other modes: plain advance sum.
   const office = options.mode === 'office';
   const useShaping = options.shaping ?? office;
-  const quantum = options.advanceQuantum ?? (office ? OFFICE_ADVANCE_QUANTUM : 0);
+  const perPt = unitsPerPt(options.units);
+  const quantum = options.advanceQuantum ?? (office ? OFFICE_ADVANCE_QUANTUM * perPt : 0);
   // Optical sizing (`opsz` = font size, CSS `font-optical-sizing: auto`) is the
   // browser default; office metrics stay on the registered instance.
   const noOpticalSizing = (options.mode ?? fontMetricsProvider.getMode()) === 'office';
@@ -402,7 +425,7 @@ export function runFlow(
     const saved = getMeasureProfile();
     const savedKey = getMeasureProfileKey();
     const shapeDefault = options.shaping === undefined;
-    const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE : undefined);
+    const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE * perPt : undefined);
     setMeasureProfile(layoutProfile(useShaping, useShaping ? kernMinSize : undefined, useShaping && shapeDefault && office, quantum, noOpticalSizing));
     try {
       // The profile is installed: lay out directly (a nested runFlow with the
@@ -418,8 +441,8 @@ export function runFlow(
 
 /**
  * {@link runFlow} once autofit and the measure profile are settled. Reads
- * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont` and
- * `textBoxPadding` of `options` — never the shaping options.
+ * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont`,
+ * `textBoxPadding` and `units` of `options` — never the shaping options.
  */
 function flowLayout(
   frame: TextFrame,
@@ -794,7 +817,7 @@ function flowLayout(
   }
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const textBox = allLines.length > 0
-    ? { x: r2(tbLeft), y: r2(boxTop), width: ceilWidth(tbRight - tbLeft + (options.textBoxPadding ?? (options.mode === 'office' ? OFFICE_TEXTBOX_PADDING : 0))), height: r2(inkBottom - boxTop) }
+    ? { x: r2(tbLeft), y: r2(boxTop), width: ceilWidth(tbRight - tbLeft + (options.textBoxPadding ?? (options.mode === 'office' ? OFFICE_TEXTBOX_PADDING * unitsPerPt(options.units) : 0))), height: r2(inkBottom - boxTop) }
     : { x: 0, y: 0, width: 0, height: 0 };
 
   // ── Post-layout rigid transform (writing-mode + rotation) ────────
