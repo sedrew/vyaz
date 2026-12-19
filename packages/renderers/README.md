@@ -9,6 +9,9 @@ Part of the [Vyaz](https://github.com/sedrew/vyaz) project.
 bun add @vyaz/core @vyaz/renderer
 # or
 npm install @vyaz/core @vyaz/renderer
+# or from JSR (https://jsr.io/@vyaz)
+npx jsr add @vyaz/core @vyaz/renderer    # npm / Node; bunx jsr add … for Bun
+deno add jsr:@vyaz/core jsr:@vyaz/renderer
 ```
 
 `@vyaz/core` is a **peer dependency** — install both, so there is a single copy

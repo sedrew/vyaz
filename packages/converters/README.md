@@ -9,6 +9,9 @@ Rich-text editor output, CMS bodies, email HTML → positioned lines → SVG. It
 
 ```bash
 bun add @vyaz/converters @vyaz/core @vyaz/renderer
+# or from JSR (https://jsr.io/@vyaz)
+npx jsr add @vyaz/converters @vyaz/core @vyaz/renderer    # npm / Node; bunx jsr add … for Bun
+deno add jsr:@vyaz/converters jsr:@vyaz/core jsr:@vyaz/renderer
 ```
 
 `@vyaz/core` and `@vyaz/renderer` are **peer dependencies** — install them
