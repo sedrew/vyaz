@@ -199,8 +199,26 @@ const result = layoutTextFrame(frame, {
   autofit: { minFontSize: 10 },     // true | { minFontSize? }
   onMissingFont: 'substitute',      // 'throw' (default) | 'substitute'
   glyphAdvances: true,              // fill Span.glyphAdvances (glyph preset / hit-testing)
+  units: 'px',                      // 'pt' (default) | 'px' — unit of the office defaults, see below
+  overflowWrap: 'break-word',       // default for paragraphs without their own; 'normal' if unset
 })
 ```
+
+`mode: 'office'` defaults are PowerPoint constants in **points**: a 1/8 pt glyph
+grid (`advanceQuantum: 0.125`), kerning from 12 pt (`kernMinSize: 12`) and 1 pt
+of `textBoxPadding`. Layout itself has no unit — it works in whatever unit your
+sizes are in. If you lay out in CSS px, pass `units: 'px'` so the defaults
+become 1/6 px, 16 px and 4/3 px; explicit values are never converted.
+
+`overflowWrap: 'break-word'` breaks a word wider than the box at the last
+grapheme that fits; with `mode: 'office'` that reproduces PowerPoint's line
+breaks. It stays opt-in because it also splits words under an intrinsic-width
+probe (`width: 1e-3`).
+
+A paragraph with no runs takes its height from `Paragraph.endRunStyle`
+(DrawingML `a:endParaRPr`: `fontSize`, optionally `fontFamily` / weight /
+style) — otherwise `DEFAULT_TEXT_STYLE.fontSize`. In office mode it also sizes
+the empty line after a final `\n`.
 
 The result:
 
@@ -293,6 +311,14 @@ Column widths and row heights are measured from cell content (each cell's own
 dashed via `borderPatterns`/`borderShapes`, rounded via `rx`/`ry`),
 `before`/`after` decorative slots, and nesting a `TableFrame` inside a cell
 are all supported — full reference in the [Tables guide](https://sedrew.github.io/vyaz/guide/tables).
+
+`layoutTableFrame(table, options)` forwards the text options (`glyphAdvances`,
+`shaping`, `kernMinSize`, `advanceQuantum`, `textBoxPadding`,
+`markMissingGlyphs`, `units`, `overflowWrap`) to every cell, so cell text
+measures exactly like a text frame. `cellBorders: 'overlay'` switches to
+PowerPoint's border model — the border is drawn on the cell edge and the text
+is placed by the padding (cell margins) alone; the default `'inset'` keeps
+the CSS border-box model, where the border pushes the content in.
 
 ## Fonts
 
