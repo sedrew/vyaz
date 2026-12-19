@@ -2,6 +2,8 @@
  * @vyaz/renderer — SVG and Canvas renderers.
  *
  * Converts Line[] (from @vyaz/core) into SVG strings or Canvas drawings.
+ *
+ * @module
  */
 
 export { renderToSVG, renderParagraphToSVG, renderResultToSVG } from './SVGRenderer.js';

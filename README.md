@@ -66,6 +66,21 @@ Install them **together**: `@vyaz/renderer` and `@vyaz/converters` declare
 therefore one font registry (`fontMetricsProvider`) shared by layout, the renderer's
 `registerFont` and the converters.
 
+### From JSR
+
+The same packages, same versions, are on [JSR](https://jsr.io/@vyaz) as TypeScript
+sources:
+
+```bash
+npx jsr add @vyaz/core @vyaz/renderer      # npm / Node
+bunx jsr add @vyaz/core @vyaz/renderer     # Bun
+deno add jsr:@vyaz/core jsr:@vyaz/renderer # Deno
+```
+
+Imports stay `@vyaz/core` / `@vyaz/renderer` / `@vyaz/converters`. Take all of
+them from one registry: a JSR `@vyaz/renderer` depends on the JSR `@vyaz/core`,
+so mixing in the npm `@vyaz/core` would load two copies of the font registry.
+
 Upgrading from an earlier version? The [upgrade guide](https://sedrew.github.io/vyaz/guide/migration)
 lists, per version, what can break your code, what changes in the layout and
 what to re-check.

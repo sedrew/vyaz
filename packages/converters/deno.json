@@ -1,0 +1,15 @@
+{
+  "name": "@vyaz/converters",
+  "version": "0.8.0",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "marked": "npm:marked@^18.0.11"
+  },
+  "publish": {
+    "include": ["src/**", "README.md", "LICENSE"],
+    "exclude": ["src/index.browser.ts"]
+  }
+}

@@ -13,6 +13,24 @@ you get back, and what to re-check. Versions are listed newest first; when you
 skip several, read every section in between. The [changelog](https://github.com/sedrew/vyaz/blob/main/CHANGELOG.md)
 has the full detail and the commits.
 
+## 0.7.2 → 0.8.0
+
+PowerPoint parity for tables and office text; every new option is opt-in.
+The packages are also on [JSR](https://jsr.io/@vyaz) now — take all three
+from one registry.
+
+- **Peer ranges are `^0.8.0`.** A `^0.7.0` range does not include 0.8, so
+  bump all three packages together.
+- **Table cells now get the table's text options** (`advanceQuantum`,
+  `kernMinSize`, `shaping`, `glyphAdvances`, `textBoxPadding`,
+  `markMissingGlyphs`); before, only `mode` / `onMissingFont` reached cell
+  text. If you pass these to `layoutTableFrame`, cell text can move.
+- **`glyph` preset with shaping on**: `Span.glyphAdvances` now carry kerning
+  and ligatures and sum to the span width; per-glyph `x` positions of
+  kerned text shift.
+- A font family with a quote in its name (`Odd 'Name'`) is now found;
+  before, its runs were dropped or `onMissingFont: 'throw'` raised.
+
 ## 0.7.0 → 0.7.2
 
 0.7.1 was not published to npm; 0.7.2 is 0.7.1 plus a packaging fix (the

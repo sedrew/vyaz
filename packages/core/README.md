@@ -12,6 +12,10 @@ The engine operates on a **TextFrame → Paragraph → TextRun** hierarchy, foll
 bun add @vyaz/core
 # or
 npm install @vyaz/core
+# or from JSR (https://jsr.io/@vyaz/core)
+npx jsr add @vyaz/core     # npm / Node
+bunx jsr add @vyaz/core    # Bun
+deno add jsr:@vyaz/core    # Deno
 ```
 
 Upgrading from an earlier version: see the [upgrade guide](https://sedrew.github.io/vyaz/guide/migration).
