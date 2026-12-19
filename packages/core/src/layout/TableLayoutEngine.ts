@@ -231,6 +231,8 @@ interface ResolvedCellStyle {
   cx: number;
   cy: number;
   allowOverflow: boolean;
+  slots: 'overlay' | 'reserve';
+  slotGap: number;
   borderWidths?: Widths;
   borderColors?: ColorsOnWidth;
   borderPatterns?: BorderStyles['borderPatterns'];
@@ -260,6 +262,8 @@ function resolveCellStyle(cell: TableCell, table: TableFrame): ResolvedCellStyle
     cx: s.cx ?? d.cx ?? 0,
     cy: s.cy ?? d.cy ?? 0,
     allowOverflow: s.allowOverflow ?? d.allowOverflow ?? false,
+    slots: s.slots ?? d.slots ?? 'overlay',
+    slotGap: s.slotGap ?? d.slotGap ?? 0,
     borderWidths: s.borderWidths ?? d.borderWidths,
     borderColors: s.borderColors ?? d.borderColors,
     borderPatterns: s.borderPatterns ?? d.borderPatterns,
@@ -332,8 +336,13 @@ interface Placed {
   cs: ResolvedCellStyle;
   pad: { top: number; right: number; bottom: number; left: number };
   border?: ResolvedBorder;
-  /** padding (+ border width under `cellBorders: 'inset'`) per side — the actual content inset. */
+  /** padding (+ border width under `cellBorders: 'inset'`) per side — where the slots sit. */
+  edge: { top: number; right: number; bottom: number; left: number };
+  /** `edge` + reserved slot widths (`slots: 'reserve'`) — the actual content inset. */
   inset: { top: number; right: number; bottom: number; left: number };
+  /** `before` / `after` laid out up front (always; they never depend on the column width). */
+  beforeLayout?: TextFrameLayoutResult;
+  afterLayout?: TextFrameLayoutResult;
   natural: number;
   width: number;
   content: TextFrameLayoutResult;
@@ -378,7 +387,7 @@ function placeCells(rows: TableRow[]): { placed: Placed[]; colCount: number } {
       const p: Placed = {
         cell, startRow: ri, startCol: ci, colSpan, rowSpan,
         // placeholders — filled in by layoutTableFrame
-        cs: undefined as any, pad: undefined as any, inset: undefined as any, natural: 0, width: 0,
+        cs: undefined as any, pad: undefined as any, edge: undefined as any, inset: undefined as any, natural: 0, width: 0,
         content: undefined as any, cellHeight: 0,
       };
       placed.push(p);
@@ -447,12 +456,21 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
     // 'overlay' (PowerPoint): the border is drawn over the cell edge — only
     // the padding (cell margins) insets the content.
     const bw = overlayBorders ? undefined : p.border?.widths;
-    p.inset = {
+    p.edge = {
       top: p.pad.top + (bw?.top ?? 0),
       right: p.pad.right + (bw?.right ?? 0),
       bottom: p.pad.bottom + (bw?.bottom ?? 0),
       left: p.pad.left + (bw?.left ?? 0),
     };
+    p.inset = { ...p.edge };
+    // Slots are laid out unwrapped at their natural size — independent of the
+    // column width, so once, here. 'reserve' adds them to the content inset.
+    if (p.cell.before) p.beforeLayout = layoutTextFrame({ ...p.cell.before, width: undefined, wrap: false }, cellOptions);
+    if (p.cell.after) p.afterLayout = layoutTextFrame({ ...p.cell.after, width: undefined, wrap: false }, cellOptions);
+    if (p.cs.slots === 'reserve') {
+      if (p.beforeLayout) p.inset.left += p.beforeLayout.content.width + p.cs.slotGap;
+      if (p.afterLayout) p.inset.right += p.afterLayout.content.width + p.cs.slotGap;
+    }
     // Natural widths only size columns: explicit `columnWidths` need none. (A
     // cell that cannot be laid out still fails below, in the same cell order.)
     if (table.columnWidths) continue;
@@ -573,15 +591,17 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
         const cellX = colX[p.startCol];
         const cellY = rowY[p.startRow];
 
+        // Slots sit at the padding edge — the content's own edge under the
+        // default 'overlay', in front of the reserved room under 'reserve'.
         let before: TableCellLayoutResult['before'];
-        if (p.cell.before) {
-          const bc = layoutTextFrame({ ...p.cell.before, width: undefined, wrap: false }, cellOptions);
-          before = { content: bc, x: cellX + p.inset.left, y: cellY + (height - bc.content.height) / 2 };
+        if (p.beforeLayout) {
+          const bc = p.beforeLayout;
+          before = { content: bc, x: cellX + p.edge.left, y: cellY + (height - bc.content.height) / 2 };
         }
         let after: TableCellLayoutResult['after'];
-        if (p.cell.after) {
-          const ac = layoutTextFrame({ ...p.cell.after, width: undefined, wrap: false }, cellOptions);
-          after = { content: ac, x: cellX + p.width - p.inset.right - ac.content.width, y: cellY + (height - ac.content.height) / 2 };
+        if (p.afterLayout) {
+          const ac = p.afterLayout;
+          after = { content: ac, x: cellX + p.width - p.edge.right - ac.content.width, y: cellY + (height - ac.content.height) / 2 };
         }
 
         return {

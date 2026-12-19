@@ -258,3 +258,18 @@ describe("renderTableToSVG — cellBorders: 'overlay'", () => {
     expect(svg).toContain('<g transform="translate(9 7)">');
   });
 });
+
+describe("renderTableToSVG — slots: 'reserve'", () => {
+  const withSlots = (slots?: 'reserve'): TableFrame => ({
+    rows: [{ cells: [{ ...cell('text'), before: makeTextFrame([makeParagraph('*', { fontFamily: 'Unifont', fontSize: 16 })]), style: { paddings: 5, ...(slots ? { slots, slotGap: 4 } : {}) } }] }],
+  });
+  test('content is painted after the marker; the marker stays at the padding edge', () => {
+    const over = renderTableToSVG(layoutTableFrame(withSlots()));
+    const res = renderTableToSVG(layoutTableFrame(withSlots('reserve')));
+    const origins = (svg: string) => [...svg.matchAll(/<g transform="translate\(([\d.]+) ([\d.]+)\)">/g)].map((m) => +m[1]);
+    // [before slot, content]
+    expect(origins(over)).toEqual([5, 5]);
+    expect(origins(res)[0]).toBe(5);
+    expect(origins(res)[1]).toBe(5 + 8 + 4); // Unifont '*' = 8 px at 16 px, + slotGap
+  });
+});

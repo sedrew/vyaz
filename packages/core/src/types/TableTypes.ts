@@ -98,6 +98,19 @@ export interface TableCellStyle extends BorderStyles {
    * `svg-table-core`'s default.
    */
   allowOverflow?: boolean;
+  /**
+   * How the `before` / `after` slots of `TableCell` relate to the content:
+   *   - `'overlay'` (default) — painted at the content's own left / right
+   *     edge, on top of it; they take no room and do not size the column.
+   *   - `'reserve'` — laid out first; each slot's natural width plus
+   *     {@link TableCellStyle.slotGap} is added to that side's content inset,
+   *     so the content starts after `before` and ends before `after`, and the
+   *     reserved width counts in the natural-width pass (auto columns grow).
+   *     The slot itself sits at the padding edge.
+   */
+  slots?: 'overlay' | 'reserve';
+  /** Space between a reserved slot and the content, px. Default `0`. Only with `slots: 'reserve'`. */
+  slotGap?: number;
 }
 
 /**
@@ -140,7 +153,8 @@ export interface TableCell {
    * (an icon glyph, a status marker, a leading label). Laid out unwrapped at
    * its own natural size and does *not* contribute to column-width
    * measurement — a narrow column can make `before`/`after` overlap
-   * `content`, same tradeoff as `allowOverflow`. svg-table-core's `before`
+   * `content`, same tradeoff as `allowOverflow`. `TableCellStyle.slots:
+   * 'reserve'` makes room for them instead. svg-table-core's `before`
    * accepts arbitrary render callbacks; this is a `TextFrame` like every
    * other content slot in vyaz, not an arbitrary-content callback.
    */

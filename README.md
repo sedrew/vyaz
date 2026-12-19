@@ -319,6 +319,8 @@ measures exactly like a text frame. `cellBorders: 'overlay'` switches to
 PowerPoint's border model — the border is drawn on the cell edge and the text
 is placed by the padding (cell margins) alone; the default `'inset'` keeps
 the CSS border-box model, where the border pushes the content in.
+`TableCellStyle.slots: 'reserve'` (+ `slotGap`) makes room for the
+`before` / `after` slots instead of painting them over the text.
 
 ## Fonts
 

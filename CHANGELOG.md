@@ -46,6 +46,12 @@ under *Fixed*.
   CSS border-box model. Cells report the inset used as
   `TableCellLayoutResult.contentInset`; `renderTableToSVG` places content by
   it.
+- **`TableCellStyle.slots: 'overlay' | 'reserve'` and `slotGap`.** With
+  `'reserve'` a cell's `before` / `after` are laid out first and their
+  natural width + `slotGap` is added to the left / right content inset and
+  to the natural-width pass, so the text no longer runs under the marker and
+  auto columns grow. Cascades from `defaultCellStyle`; `'overlay'` (default)
+  keeps the old behaviour.
 - **`LayoutOptions.units: 'pt' | 'px'`.** The `mode: 'office'` defaults are
   PowerPoint constants in points (1/8 pt grid, kerning from 12 pt, 1 pt
   text-box padding); a px caller got a 1/8 px grid and kerning from 9 pt.

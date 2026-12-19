@@ -133,9 +133,17 @@ office mode (no behavioural difference was found that would justify a
 fourth value); making `'break-word'` the office default (breaks intrinsic
 probes and the "default unchanged" rule).
 
-## 7. `TableCell.before` overlapping the cell content — proposal only
+## 7. `TableCell.before` overlapping the cell content
 
-**Decision.** No code change. `before` keeps being painted at
+**Update — implemented as proposed** (owner's decision):
+`TableCellStyle.slots: 'overlay' | 'reserve'` (default `'overlay'`) and
+`slotGap` (default 0), cascading from `defaultCellStyle`. Under `'reserve'`
+the slots are laid out first and their width + gap goes into the content
+inset and the natural-width pass; the slots stay at the padding edge,
+vertically centred as before. `before` / `after` are now laid out once,
+up front, in both modes (they never depended on the column width).
+
+**Original decision.** No code change. `before` keeps being painted at
 `cell.x + contentInset.left` (the content's own x), vertically centred, and
 `after` right-anchored, without contributing to column width — as
 documented on `TableCell.before`.

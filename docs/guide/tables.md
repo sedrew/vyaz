@@ -188,8 +188,17 @@ They're laid out unwrapped at their own natural size and don't affect
 column-width measurement. `before` starts at the content's own left edge, so
 with ordinary padding it overlaps the start of `content` (and a narrow column
 can make `after` overlap it too) — the same tradeoff `allowOverflow` accepts.
-Leave room for the marker with a larger left padding or an indent on the
-content's paragraphs.
+
+To make room for them instead, set `slots: 'reserve'` on the cell style (or
+on `defaultCellStyle`): each slot's natural width plus `slotGap` (default `0`)
+is added to that side's content inset, so the text starts after the marker
+and ends before `after`, and auto-sized columns grow to fit marker + text —
+like a CSS `::before` inline box, or a bullet with a hanging indent in
+PowerPoint. The slots stay at the padding edge.
+
+```ts
+{ defaultCellStyle: { paddings: [4, 8], slots: 'reserve', slotGap: 4 }, rows: [ /* … */ ] }
+```
 
 ## Nested tables
 
