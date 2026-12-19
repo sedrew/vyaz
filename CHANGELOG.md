@@ -7,6 +7,13 @@ item when it closes or advances one.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+`@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.7.2 → 0.8.0, published
+to npm and, for the first time, to [JSR](https://jsr.io/@vyaz) (`deno.json`
+per package, TypeScript sources, same version). Peer ranges are now `^0.8.0`
+— a `^0.7.0` range does not include 0.8, so upgrade all three together.
+
 PowerPoint parity for tables and office text. Every addition is opt-in and
 the default output is unchanged (goldens unchanged), except the bug fixed
 under *Fixed*.
