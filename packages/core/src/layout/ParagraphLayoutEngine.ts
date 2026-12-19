@@ -21,12 +21,12 @@ import type { IFontMetricsProvider } from '../types/FontTypes.js';
 import type { ParagraphLayoutResult, Span } from '../types/LayoutTypes.js';
 
 type NotdefRange = NonNullable<Span['notdefRanges']>[number];
-import { compileParagraph, preservesSpaces, sourceTextOf } from '../compile/ParagraphCompiler.js';
+import { compileParagraph, fontFamilyToken, preservesSpaces, sourceTextOf } from '../compile/ParagraphCompiler.js';
 import type { PreparedRichInlineItem } from '../compile/ParagraphCompiler.js';
 import { fontMetricsProvider, MISSING_GLYPH_FACTOR } from '../measure/FontMetricsProvider.js';
 import { FontNotFoundError } from '../measure/FontNotFoundError.js';
 import { codePointAdvance, type FontFace } from '../measure/FontEngine.js';
-import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, sizedFont } from '../measure/FontkitMeasureContext.js';
+import { createFontkitMeasureContext, setMeasureContext, getMeasureProfile, getMeasureProfileKey, measurePx, shapedCharAdvances, sizedFont } from '../measure/FontkitMeasureContext.js';
 import { positionLines, resolveListMarker, paragraphLineIndents, type PositionExtras } from './PositioningEngine.js';
 import { assignSourceIndices } from '../utils/sourceIndex.js';
 import { resolveFontFamily, type OnMissingFont } from './resolve-font.js';
@@ -330,7 +330,7 @@ export class ParagraphLayoutEngine {
         );
         if (family !== (st.fontFamily as unknown as string)) {
           (st as { fontFamily: string }).fontFamily = family;
-          item.font = `${st.fontStyle || 'normal'} ${st.fontWeight} ${item.metadata.effectiveFontSize}px ${family}`;
+          item.font = `${st.fontStyle || 'normal'} ${st.fontWeight} ${item.metadata.effectiveFontSize}px ${fontFamilyToken(family)}`;
         }
         if (warning) warnings.push({ ...warning, runIndex: item.metadata.originalRunIndex });
       }
@@ -567,8 +567,14 @@ export class ParagraphLayoutEngine {
     const font = sizedFont(registered, fontSize);
 
     const scale = fontSize / font.unitsPerEm;
+    const prof = getMeasureProfile();
+    // `shape` profile: the span was measured with kerning / ligatures, so the
+    // glyph positions have to carry them too — or the `glyph` preset paints
+    // the text wider than its measured width.
+    const shaped = shapedCharAdvances(font._raw, scale, fontSize, text, prof);
+    if (shaped !== null) return shaped;
     const advances = new Float32Array(text.length);
-    const q = getMeasureProfile().advanceQuantum || 0;
+    const q = prof.advanceQuantum || 0;
 
     const raw = font._raw;
     for (let i = 0; i < text.length; i++) {

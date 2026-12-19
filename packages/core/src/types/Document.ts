@@ -99,7 +99,8 @@ export type LineBreak = 'auto' | 'loose' | 'normal' | 'strict' | 'anywhere';
  * `'normal'` (the default) matches real browsers: a word wider than the
  * available width overflows the line rather than being split. PowerPoint
  * breaks such a word inside instead — pass `'break-word'` for that in
- * `mode: 'office'` (scripts/office-metrics/TEXT-FEATURES-RESULTS.md); it is
+ * `mode: 'office'` (here, or for a whole layout via
+ * `LayoutOptions.overflowWrap`; scripts/office-metrics/TEXT-FEATURES-RESULTS.md); it is
  * not the office default because it would also split words under an
  * intrinsic-width probe (`width: 1e-3`).
  * `'break-word'` / `'anywhere'` force a break at grapheme boundaries
@@ -629,7 +630,23 @@ export interface Paragraph {
    * still apply as the rule's own vertical margin.
    */
   rule?: { thickness: number; color: string };
+  /**
+   * Style of the paragraph's end mark — DrawingML `a:endParaRPr`. It sizes the
+   * lines that have no run of their own to take a size from:
+   *
+   * - an empty paragraph (`children: []`), which otherwise falls back to
+   *   `DEFAULT_TEXT_STYLE.fontSize`;
+   * - the trailing empty line after a final `\n` in `mode: 'office'`, which
+   *   otherwise takes the style of the run holding that `\n`.
+   *
+   * With a `fontFamily`, the line is laid out with that font's real metrics;
+   * without one, only `fontSize` is used. Lines with text are not affected.
+   */
+  endRunStyle?: ParagraphEndRunStyle;
 }
+
+/** {@link Paragraph.endRunStyle} — the run properties of a paragraph's end mark. */
+export type ParagraphEndRunStyle = Partial<Pick<TextRun, 'fontFamily' | 'fontSize' | 'fontWeight' | 'fontStyle'>>;
 
 // ── Multi-column config ─────────────────────────────────────────────────
 

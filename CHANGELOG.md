@@ -7,6 +7,65 @@ item when it closes or advances one.
 
 ## [Unreleased]
 
+PowerPoint parity for tables and office text. Every addition is opt-in and
+the default output is unchanged (goldens unchanged), except the bug fixed
+under *Fixed*.
+
+### Fixed
+
+- **A font family with a quote in its name lost its text.** `Odd 'Name'` was
+  written bare into the CSS font token and the parser stripped its trailing
+  quote, so the face was not found: `onMissingFont: 'throw'` raised
+  `FontNotFoundError` and the run produced no span. Such a name is now
+  written as a CSS string and parsed back as written; other names keep their
+  token byte for byte.
+- **Table cells ignored the text options.** `layoutTableFrame` forwarded only
+  `mode` / `onMissingFont` to cell text, dropping `advanceQuantum`,
+  `kernMinSize`, `shaping`, `glyphAdvances`, `textBoxPadding` and
+  `markMissingGlyphs` — in the natural-width pass, the final layout,
+  `before` / `after` and nested tables. `TableLayoutOptions` now extends the
+  new `TableTextLayoutOptions` and forwards all of them.
+
+- **The `glyph` preset painted kerned text wider than its measured width.**
+  With shaping on (`shaping: true`, or `mode: 'office'` for kern-table fonts
+  from 12 pt) the span width came from the shaped run, but
+  `Span.glyphAdvances` were the plain per-code-point advances, so the
+  per-glyph `x` positions ignored kerning and ligatures (Arial 20 pt
+  "AVATAR WAVE": 144.75 summed vs 136.59 measured). They now come from the
+  same shaped run and sum to the span width; a ligature's advance is split
+  among its letters in proportion to their own advances. Goldens changed:
+  `office-cases/line-spacing-{100,150,200,stacked}/glyph.svg` — the `ffi` of
+  "office" (a Roboto ligature) now spans its measured width, shifting the
+  rest of that line 1.5 px left.
+
+### Added
+
+- **`TableLayoutOptions.cellBorders: 'inset' | 'overlay'`.** `'overlay'` is
+  PowerPoint's model: the border is drawn on the cell edge and the text is
+  inset by the padding (cell margins) only. `'inset'` (default) keeps the
+  CSS border-box model. Cells report the inset used as
+  `TableCellLayoutResult.contentInset`; `renderTableToSVG` places content by
+  it.
+- **`TableCellStyle.slots: 'overlay' | 'reserve'` and `slotGap`.** With
+  `'reserve'` a cell's `before` / `after` are laid out first and their
+  natural width + `slotGap` is added to the left / right content inset and
+  to the natural-width pass, so the text no longer runs under the marker and
+  auto columns grow. Cascades from `defaultCellStyle`; `'overlay'` (default)
+  keeps the old behaviour.
+- **`LayoutOptions.units: 'pt' | 'px'`.** The `mode: 'office'` defaults are
+  PowerPoint constants in points (1/8 pt grid, kerning from 12 pt, 1 pt
+  text-box padding); a px caller got a 1/8 px grid and kerning from 9 pt.
+  `'px'` converts the defaults (1/6 px, 16 px, 4/3 px); `'pt'` stays the
+  default; explicit values are never converted. Tables forward it.
+- **`Paragraph.endRunStyle`** (DrawingML `a:endParaRPr`): sizes an empty
+  paragraph, which otherwise falls back to `DEFAULT_TEXT_STYLE.fontSize`
+  (12), and in office mode the empty line after a final `\n`.
+- **`LayoutOptions.overflowWrap`** — the default `overflow-wrap` for
+  paragraphs that leave their own unset (unset = `'normal'`, unchanged).
+  With `mode: 'office'`, `'break-word'` reproduces PowerPoint's breaks of a
+  word wider than the box (checked on PowerPoint for Mac, 8 cases pinned in
+  `tests/overflow-wrap-option.test.ts`). Tables forward it.
+
 ## [0.7.2] - 2026-12-18
 
 `@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.7.1 → 0.7.2. 0.7.1 was

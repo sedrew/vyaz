@@ -124,10 +124,26 @@ function borderMarkup(x: number, y: number, w: number, h: number, b: ResolvedBor
   return out;
 }
 
-/** The content-area width TableLayoutEngine laid the cell's text out at (padding + border excluded). */
-function contentWidthOf(cell: TableCellLayoutResult): number {
+/**
+ * Offset of the cell's content from its box — `contentInset` from the layout
+ * (which knows the `cellBorders` model); padding + border for a result built
+ * before that field existed.
+ */
+function insetOf(cell: TableCellLayoutResult): { top: number; right: number; bottom: number; left: number } {
+  if (cell.contentInset) return cell.contentInset;
   const b = cell.border?.widths;
-  return Math.max(0, cell.width - cell.padding.left - cell.padding.right - (b ? b.left + b.right : 0));
+  return {
+    top: cell.padding.top + (b?.top ?? 0),
+    right: cell.padding.right + (b?.right ?? 0),
+    bottom: cell.padding.bottom + (b?.bottom ?? 0),
+    left: cell.padding.left + (b?.left ?? 0),
+  };
+}
+
+/** The content-area width TableLayoutEngine laid the cell's text out at (the content inset excluded). */
+function contentWidthOf(cell: TableCellLayoutResult): number {
+  const inset = insetOf(cell);
+  return Math.max(0, cell.width - inset.left - inset.right);
 }
 
 /** Paint a `before`/`after` decorative slot at its own already-resolved absolute position. */
@@ -171,8 +187,9 @@ export function renderTableToSVG(result: TableLayoutResult, opts: TableRenderOpt
   for (const row of result.rows) {
     for (const cell of row.cells) {
       if (cell.before) parts.push(paintSlot(cell.before, preset, style));
-      const originX = cell.x + cell.padding.left + (cell.border?.widths.left ?? 0) + cell.cx;
-      const originY = cell.y + cell.padding.top + (cell.border?.widths.top ?? 0) + cell.verticalOffset + cell.cy;
+      const inset = insetOf(cell);
+      const originX = cell.x + inset.left + cell.cx;
+      const originY = cell.y + inset.top + cell.verticalOffset + cell.cy;
       if (cell.nestedTable) {
         // A cell whose TableCell.content was a TableFrame — render it as a <g>
         // fragment (opts.fragment) so it splices in without a nested <svg>.

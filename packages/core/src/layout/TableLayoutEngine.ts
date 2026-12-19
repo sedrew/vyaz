@@ -16,8 +16,10 @@
  *                       natural width doesn't already fit (never shrink).
  *   3. per-cell content — laid out once at its final (possibly multi-column)
  *                       width, inset by padding *and* border width (border-box
- *                       model — a border never overlaps the text); same
- *                       deficit-widen rule for row heights and rowSpan cells.
+ *                       model — a border never overlaps the text; with
+ *                       `cellBorders: 'overlay'` by padding alone, as in
+ *                       PowerPoint); same deficit-widen rule for row heights
+ *                       and rowSpan cells.
  *   4. position        — column/row offsets accumulated from final sizes.
  *
  * `table.width`/`table.height` (both optional) scale the *final* colWidths/
@@ -48,7 +50,7 @@
  * not a real document.
  */
 import type { TableFrame, TableRow, TableCell, TableCellStyle, TableRowStyle, BorderStyles, Widths, ColorsOnWidth, BorderLineCap } from '../types/TableTypes.js';
-import type { TextFrameLayoutResult } from './TextFrameLayoutEngine.js';
+import type { TextFrameLayoutResult, LayoutOptions } from './TextFrameLayoutEngine.js';
 import type { TextFrame, VerticalAlignment } from '../types/Document.js';
 import { layoutTextFrame } from './TextFrameLayoutEngine.js';
 import { resolveWidths, resolveColors, resolvePatterns, resolveShapes, type Side } from '../utils/sides.js';
@@ -79,6 +81,14 @@ export interface TableCellLayoutResult {
   height: number;
   /** Resolved padding box (inside the border, if any). */
   padding: { top: number; right: number; bottom: number; left: number };
+  /**
+   * Offset of the content box from the cell box, per side — where the cell's
+   * text was laid out and where a renderer paints it. `padding` + border width
+   * under the default `cellBorders: 'inset'`; `padding` alone under
+   * `'overlay'` (PowerPoint: the border does not move the text). Always set
+   * by `layoutTableFrame`; optional only so results built by hand still type.
+   */
+  contentInset?: { top: number; right: number; bottom: number; left: number };
   /** Extra Y offset inside the padding box from `verticalAlign` (0 for `'top'`). */
   verticalOffset: number;
   /** `TableCellStyle.cx`/`cy` — an additional px nudge on top of padding/alignment. Default `0`. */
@@ -143,7 +153,17 @@ export interface TableLayoutResult {
   rows: TableRowLayoutResult[];
 }
 
-export interface TableLayoutOptions {
+/**
+ * The {@link LayoutOptions} a table forwards, unchanged, to every cell's text
+ * layout (content, `before` / `after`, the natural-width pass and nested
+ * tables), so cell text measures exactly as it would in a plain text frame.
+ */
+export type TableTextLayoutOptions = Pick<
+  LayoutOptions,
+  'glyphAdvances' | 'shaping' | 'kernMinSize' | 'advanceQuantum' | 'textBoxPadding' | 'markMissingGlyphs' | 'units' | 'overflowWrap'
+>;
+
+export interface TableLayoutOptions extends TableTextLayoutOptions {
   mode?: 'browser' | 'office';
   /**
    * What to do when a cell's `fontFamily` isn't registered — forwarded to
@@ -154,6 +174,21 @@ export interface TableLayoutOptions {
    */
   onMissingFont?: 'throw' | 'substitute';
   /**
+   * How a cell border relates to the cell's text:
+   *   - `'inset'` (default) — CSS `box-sizing: border-box`: the border sits
+   *     inside the cell box and pushes the content in by its width, on top of
+   *     the padding (a border never overlaps the text).
+   *   - `'overlay'` — PowerPoint / DrawingML tables: the border is drawn on
+   *     the cell edge and the text is placed by the padding (cell margins)
+   *     alone — a border of any width neither moves the text nor grows the
+   *     row or column.
+   *
+   * The border is painted the same way under both; only the content inset
+   * (`TableCellLayoutResult.contentInset`) and the measured sizes differ.
+   * Forwarded to nested tables.
+   */
+  cellBorders?: 'inset' | 'overlay';
+  /**
    * Internal nested-table recursion counter — do not set this yourself.
    * `layoutTableFrame` increments it on every recursive call (a `TableCell`
    * whose `content` is itself a `TableFrame`) and throws past 50 levels.
@@ -163,6 +198,9 @@ export interface TableLayoutOptions {
 }
 
 const MAX_NESTED_TABLE_DEPTH = 50;
+
+/** Keys of {@link TableTextLayoutOptions}, forwarded to every cell. */
+const TEXT_OPTION_KEYS = ['glyphAdvances', 'shaping', 'kernMinSize', 'advanceQuantum', 'textBoxPadding', 'markMissingGlyphs', 'units', 'overflowWrap'] as const satisfies readonly (keyof TableTextLayoutOptions)[];
 
 /** `TableCell.content` discriminator — a `TableFrame` has `rows`, a `TextFrame` has `paragraphs`. */
 function isNestedTable(content: TextFrame | TableFrame): content is TableFrame {
@@ -193,6 +231,8 @@ interface ResolvedCellStyle {
   cx: number;
   cy: number;
   allowOverflow: boolean;
+  slots: 'overlay' | 'reserve';
+  slotGap: number;
   borderWidths?: Widths;
   borderColors?: ColorsOnWidth;
   borderPatterns?: BorderStyles['borderPatterns'];
@@ -222,6 +262,8 @@ function resolveCellStyle(cell: TableCell, table: TableFrame): ResolvedCellStyle
     cx: s.cx ?? d.cx ?? 0,
     cy: s.cy ?? d.cy ?? 0,
     allowOverflow: s.allowOverflow ?? d.allowOverflow ?? false,
+    slots: s.slots ?? d.slots ?? 'overlay',
+    slotGap: s.slotGap ?? d.slotGap ?? 0,
     borderWidths: s.borderWidths ?? d.borderWidths,
     borderColors: s.borderColors ?? d.borderColors,
     borderPatterns: s.borderPatterns ?? d.borderPatterns,
@@ -294,8 +336,13 @@ interface Placed {
   cs: ResolvedCellStyle;
   pad: { top: number; right: number; bottom: number; left: number };
   border?: ResolvedBorder;
-  /** padding + border width per side — the actual content inset (border-box model). */
+  /** padding (+ border width under `cellBorders: 'inset'`) per side — where the slots sit. */
+  edge: { top: number; right: number; bottom: number; left: number };
+  /** `edge` + reserved slot widths (`slots: 'reserve'`) — the actual content inset. */
   inset: { top: number; right: number; bottom: number; left: number };
+  /** `before` / `after` laid out up front (always; they never depend on the column width). */
+  beforeLayout?: TextFrameLayoutResult;
+  afterLayout?: TextFrameLayoutResult;
   natural: number;
   width: number;
   content: TextFrameLayoutResult;
@@ -340,7 +387,7 @@ function placeCells(rows: TableRow[]): { placed: Placed[]; colCount: number } {
       const p: Placed = {
         cell, startRow: ri, startCol: ci, colSpan, rowSpan,
         // placeholders — filled in by layoutTableFrame
-        cs: undefined as any, pad: undefined as any, inset: undefined as any, natural: 0, width: 0,
+        cs: undefined as any, pad: undefined as any, edge: undefined as any, inset: undefined as any, natural: 0, width: 0,
         content: undefined as any, cellHeight: 0,
       };
       placed.push(p);
@@ -388,26 +435,47 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
   }
 
   // Every cell's text frame is laid out with the same options (layout never
-  // writes to them).
-  const cellOptions = { mode: options.mode, onMissingFont: options.onMissingFont };
+  // writes to them): the table's mode / font policy plus every text option the
+  // caller passed, so a cell measures like a plain text frame would.
+  const cellOptions: LayoutOptions = { mode: options.mode, onMissingFont: options.onMissingFont };
+  for (const k of TEXT_OPTION_KEYS) {
+    if (options[k] !== undefined) (cellOptions as Record<string, unknown>)[k] = options[k];
+  }
+  const overlayBorders = options.cellBorders === 'overlay';
+  const nestedOptions = (): TableLayoutOptions => ({
+    ...(cellOptions as TableLayoutOptions),
+    ...(options.cellBorders !== undefined ? { cellBorders: options.cellBorders } : {}),
+    _depth: depth + 1,
+  });
 
   // ── Resolve style + natural (unwrapped) width for every placed cell ────
   for (const p of placed) {
     p.cs = resolveCellStyle(p.cell, table);
     p.pad = resolveWidths(p.cs.paddings, DEFAULT_PADDING);
     p.border = resolveBorder(p.cs);
-    const bw = p.border?.widths;
-    p.inset = {
+    // 'overlay' (PowerPoint): the border is drawn over the cell edge — only
+    // the padding (cell margins) insets the content.
+    const bw = overlayBorders ? undefined : p.border?.widths;
+    p.edge = {
       top: p.pad.top + (bw?.top ?? 0),
       right: p.pad.right + (bw?.right ?? 0),
       bottom: p.pad.bottom + (bw?.bottom ?? 0),
       left: p.pad.left + (bw?.left ?? 0),
     };
+    p.inset = { ...p.edge };
+    // Slots are laid out unwrapped at their natural size — independent of the
+    // column width, so once, here. 'reserve' adds them to the content inset.
+    if (p.cell.before) p.beforeLayout = layoutTextFrame({ ...p.cell.before, width: undefined, wrap: false }, cellOptions);
+    if (p.cell.after) p.afterLayout = layoutTextFrame({ ...p.cell.after, width: undefined, wrap: false }, cellOptions);
+    if (p.cs.slots === 'reserve') {
+      if (p.beforeLayout) p.inset.left += p.beforeLayout.content.width + p.cs.slotGap;
+      if (p.afterLayout) p.inset.right += p.afterLayout.content.width + p.cs.slotGap;
+    }
     // Natural widths only size columns: explicit `columnWidths` need none. (A
     // cell that cannot be laid out still fails below, in the same cell order.)
     if (table.columnWidths) continue;
     const naturalWidth = isNestedTable(p.cell.content)
-      ? layoutTableFrame(p.cell.content, { mode: options.mode, onMissingFont: options.onMissingFont, _depth: depth + 1 }).width
+      ? layoutTableFrame(p.cell.content, nestedOptions()).width
       : layoutTextFrame({ ...p.cell.content, width: undefined, wrap: false }, cellOptions).content.width;
     p.natural = naturalWidth + p.inset.left + p.inset.right;
   }
@@ -446,7 +514,7 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
     if (isNestedTable(p.cell.content)) {
       const nested = layoutTableFrame(
         { ...p.cell.content, width: contentWidth },
-        { mode: options.mode, onMissingFont: options.onMissingFont, _depth: depth + 1 },
+        nestedOptions(),
       );
       p.nestedTable = nested;
       p.content = placeholderContentFor(nested);
@@ -523,15 +591,17 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
         const cellX = colX[p.startCol];
         const cellY = rowY[p.startRow];
 
+        // Slots sit at the padding edge — the content's own edge under the
+        // default 'overlay', in front of the reserved room under 'reserve'.
         let before: TableCellLayoutResult['before'];
-        if (p.cell.before) {
-          const bc = layoutTextFrame({ ...p.cell.before, width: undefined, wrap: false }, cellOptions);
-          before = { content: bc, x: cellX + p.inset.left, y: cellY + (height - bc.content.height) / 2 };
+        if (p.beforeLayout) {
+          const bc = p.beforeLayout;
+          before = { content: bc, x: cellX + p.edge.left, y: cellY + (height - bc.content.height) / 2 };
         }
         let after: TableCellLayoutResult['after'];
-        if (p.cell.after) {
-          const ac = layoutTextFrame({ ...p.cell.after, width: undefined, wrap: false }, cellOptions);
-          after = { content: ac, x: cellX + p.width - p.inset.right - ac.content.width, y: cellY + (height - ac.content.height) / 2 };
+        if (p.afterLayout) {
+          const ac = p.afterLayout;
+          after = { content: ac, x: cellX + p.width - p.edge.right - ac.content.width, y: cellY + (height - ac.content.height) / 2 };
         }
 
         return {
@@ -540,6 +610,7 @@ export function layoutTableFrame(table: TableFrame, options: TableLayoutOptions 
           width: p.width,
           height,
           padding: p.pad,
+          contentInset: { ...p.inset },
           verticalOffset,
           cx: p.cs.cx,
           cy: p.cs.cy,

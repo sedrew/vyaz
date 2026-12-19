@@ -227,3 +227,49 @@ describe('renderTableToSVG', () => {
     expect(svg.indexOf('B')).toBeLessThan(svg.indexOf('inner'));
   });
 });
+
+describe('renderTableToSVG — cell text options reach the SVG', () => {
+  test('glyph preset: a cell paints the same glyph positions as the plain frame', async () => {
+    const { layoutTextFrame } = await import('@vyaz/core');
+    const { renderToSVG } = await import('../src/SVGRenderer.js');
+    const frame = makeTextFrame([makeParagraph('Grid quantum test', { fontFamily: 'Unifont', fontSize: 13 })]);
+    const opts = { glyphAdvances: true, advanceQuantum: 0.75 };
+    const table: TableFrame = { rows: [{ cells: [{ content: frame, style: { paddings: 0 } }] }], columnWidths: [400] };
+    const svg = renderTableToSVG(layoutTableFrame(table, opts), { preset: 'glyph' });
+    const plain = layoutTextFrame({ ...frame, width: 400, wrap: true }, opts);
+    const plainSvg = renderToSVG(plain, { preset: 'glyph', sizing: 'frame', width: 400, height: plain.content.height });
+    const xs = (s: string) => (s.match(/<tspan[^>]* x="([^"]+)"/) ?? [])[1];
+    expect(xs(plainSvg)).toBeDefined();
+    expect(xs(svg)).toBe(xs(plainSvg));
+  });
+});
+
+describe("renderTableToSVG — cellBorders: 'overlay'", () => {
+  const bordered = (): TableFrame => ({
+    rows: [{ cells: [cell('x', { style: { paddings: [3, 5], borderWidths: 4, borderColors: '#000' } })] }],
+  });
+  test('text is painted at the padding origin, the border still painted', () => {
+    const svg = renderTableToSVG(layoutTableFrame(bordered(), { cellBorders: 'overlay' }));
+    expect(svg).toContain('<g transform="translate(5 3)">');
+    expect(svg).toContain('stroke-width="4"');
+  });
+  test("default 'inset': padding + border", () => {
+    const svg = renderTableToSVG(layoutTableFrame(bordered()));
+    expect(svg).toContain('<g transform="translate(9 7)">');
+  });
+});
+
+describe("renderTableToSVG — slots: 'reserve'", () => {
+  const withSlots = (slots?: 'reserve'): TableFrame => ({
+    rows: [{ cells: [{ ...cell('text'), before: makeTextFrame([makeParagraph('*', { fontFamily: 'Unifont', fontSize: 16 })]), style: { paddings: 5, ...(slots ? { slots, slotGap: 4 } : {}) } }] }],
+  });
+  test('content is painted after the marker; the marker stays at the padding edge', () => {
+    const over = renderTableToSVG(layoutTableFrame(withSlots()));
+    const res = renderTableToSVG(layoutTableFrame(withSlots('reserve')));
+    const origins = (svg: string) => [...svg.matchAll(/<g transform="translate\(([\d.]+) ([\d.]+)\)">/g)].map((m) => +m[1]);
+    // [before slot, content]
+    expect(origins(over)).toEqual([5, 5]);
+    expect(origins(res)[0]).toBe(5);
+    expect(origins(res)[1]).toBe(5 + 8 + 4); // Unifont '*' = 8 px at 16 px, + slotGap
+  });
+});

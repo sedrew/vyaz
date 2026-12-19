@@ -286,10 +286,7 @@ function parseFont(spec: string): ParsedFont | null {
   if (!px) return null;
 
   const size = Number.parseFloat(px[1]);
-  const families = px[2]
-    .split(',')
-    .map((name) => name.trim().replace(/^["']|["']$/g, ''))
-    .filter((name) => name.length > 0);
+  const families = parseFamilyList(px[2]);
   if (families.length === 0) return null;
 
   let weight = 'normal';
@@ -301,6 +298,48 @@ function parseFont(spec: string): ParsedFont | null {
   }
 
   return { families, weight, style, size };
+}
+
+/**
+ * Split a CSS family list on the commas outside quotes. A fully quoted entry
+ * (`"Odd 'Name'"`, `'Segoe UI'`) is unquoted and unescaped; a bare one is
+ * kept as written — a quote *inside* a bare name (`Odd 'Name'`) is part of the
+ * name, not a delimiter.
+ */
+function parseFamilyList(list: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const n = list.length;
+  while (i < n) {
+    while (i < n && /\s/.test(list[i])) i++;
+    if (i >= n) break;
+    const q = list[i];
+    let name: string | null = null;
+    if (q === '"' || q === "'") {
+      // a quoted string, then only whitespace up to the next comma / end
+      let j = i + 1;
+      let buf = '';
+      while (j < n && list[j] !== q) {
+        if (list[j] === '\\' && j + 1 < n) j++;
+        buf += list[j++];
+      }
+      let k = j + 1;
+      while (k < n && /\s/.test(list[k])) k++;
+      if (j < n && (k >= n || list[k] === ',')) {
+        name = buf;
+        i = k + 1;
+      }
+    }
+    if (name === null) {
+      // bare name: up to the next comma
+      let j = list.indexOf(',', i);
+      if (j < 0) j = n;
+      name = list.slice(i, j).trim();
+      i = j + 1;
+    }
+    if (name.length > 0) out.push(name);
+  }
+  return out;
 }
 
 // ── fontkit backend ──────────────────────────────────────────────────────
@@ -645,6 +684,98 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
     if (cp > 0xffff) i++;
   }
   return width;
+}
+
+/**
+ * Per-UTF-16-unit advances (px) of `text` under a `'shape'` profile, summing
+ * to exactly what {@link measurePx} measures: each shaped glyph gets its
+ * grid-snapped base advance plus its kerning delta (the same formula as the
+ * width sum), and a glyph covering several code points (a ligature) splits
+ * its advance among them in proportion to their own advances. A
+ * low-surrogate slot is 0, as in the per-code-point array.
+ *
+ * Returns `null` for an `'advance'` profile, or when the shaped glyphs cannot
+ * be mapped back to `text` in order (reordering scripts, a throwing shaper) —
+ * the caller then keeps the per-code-point advances.
+ */
+export function shapedCharAdvances(
+  raw: any,
+  scale: number,
+  fontSize: number,
+  text: string,
+  prof: MeasureProfile = profile,
+): Float32Array | null {
+  if (prof.engine !== 'shape' || !text) return null;
+  const q = prof.advanceQuantum ? prof.advanceQuantum : 0;
+  const noKern =
+    (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
+    (prof.kernRequiresTable === true && !hasKernTable(raw));
+  const features = noKern ? { ...prof.features, kern: false } : prof.features;
+  let run: any;
+  try {
+    run = raw.layout(text, features ? { ...features } : undefined);
+  } catch {
+    return null;
+  }
+  const glyphs = run.glyphs ?? [];
+  const positions = run.positions ?? [];
+  if (!(glyphs.length > 0 && glyphs.some((g: any) => g.id !== 0))) return null;
+  const own = (cp: number): number => {
+    const a = codePointAdvance(raw, cp);
+    return a != null ? (q ? Math.round((a * scale) / q) * q : a * scale) : fontSize * MISSING_GLYPH_FACTOR;
+  };
+  const out = new Float32Array(text.length);
+  let idx = 0;
+  let last = -1;
+  for (let g = 0; g < glyphs.length; g++) {
+    const glyph = glyphs[g];
+    let target: number;
+    if (glyph.id === 0) {
+      target = fontSize * MISSING_GLYPH_FACTOR;
+    } else {
+      const base = glyph.advanceWidth ?? 0;
+      const shaped = positions[g]?.xAdvance ?? base;
+      target = q ? Math.round((base * scale) / q) * q + (shaped - base) * scale : shaped * scale;
+    }
+    const cps: number[] = glyph.codePoints ?? [];
+    if (cps.length === 0) {
+      // a glyph that covers no code point: its advance goes to the previous slot
+      if (last < 0) return null;
+      out[last] += target;
+      continue;
+    }
+    if (cps.length === 1) {
+      if (idx >= text.length || text.codePointAt(idx) !== cps[0]) return null;
+      out[idx] = target;
+      last = idx;
+      idx += cps[0] > 0xffff ? 2 : 1;
+      continue;
+    }
+    // A ligature: its code points share the glyph's advance in proportion to
+    // their own advances (no single letter is squeezed by the whole delta).
+    const slots: number[] = [];
+    let ownSum = 0;
+    for (let k = 0; k < cps.length; k++) {
+      if (idx >= text.length || text.codePointAt(idx) !== cps[k]) return null;
+      slots.push(idx);
+      out[idx] = glyph.id === 0 ? 0 : own(cps[k]);
+      ownSum += out[idx];
+      idx += cps[k] > 0xffff ? 2 : 1;
+    }
+    if (glyph.id === 0 || ownSum <= 0) {
+      for (const sl of slots) out[sl] = 0;
+      out[slots[0]] = target;
+    } else {
+      let given = 0;
+      for (let k = 0; k < slots.length - 1; k++) {
+        out[slots[k]] = (out[slots[k]] * target) / ownSum;
+        given += out[slots[k]];
+      }
+      out[slots[slots.length - 1]] = target - given;
+    }
+    last = slots[slots.length - 1];
+  }
+  return idx === text.length ? out : null;
 }
 
 /** CSS generic family keywords — pretext probes `16px serif` / `16px monospace` itself. */

@@ -20,7 +20,7 @@
  *   4. If frame.height is set, lines overflow to next column when colHeight exceeded
  *   5. If no frame.height, columns are infinite (all lines stay in column 0)
  */
-import type { TextFrame, ListStyle, VerticalAlignment, Paragraph, WritingMode } from '../types/Document.js';
+import type { TextFrame, ListStyle, VerticalAlignment, Paragraph, WritingMode, TextRun, OverflowWrap } from '../types/Document.js';
 import { DEFAULT_TEXT_STYLE } from '../types/Document.js';
 import type { Line, LayoutWarning } from '../types/LayoutTypes.js';
 import { paragraphLayoutEngine, ParagraphLayoutEngine } from './ParagraphLayoutEngine.js';
@@ -144,12 +144,19 @@ function getMarkerTextHelper(listStyle: ListStyle, listIndex: number): string {
  *
  * `overflowWrap` keeps its `'normal'` default even here: PowerPoint does break
  * an overlong word inside, but `'break-word'` would also split words under an
- * intrinsic-width probe (`width: 1e-3`). Pass `overflowWrap: 'break-word'` for
+ * intrinsic-width probe (`width: 1e-3`). Pass `overflowWrap: 'break-word'` (on
+ * the paragraph, or for the whole layout via `LayoutOptions.overflowWrap`) for
  * PowerPoint parity in a real box.
  */
 function officeDefaults(p: Paragraph, office: boolean): Paragraph {
   if (!office || p.style.whiteSpace !== undefined) return p;
   return { ...p, style: { ...p.style, whiteSpace: 'pre-wrap' } };
+}
+
+/** {@link LayoutOptions.overflowWrap}: the default for a paragraph that leaves its own unset. */
+function overflowWrapDefault(p: Paragraph, ow: OverflowWrap | undefined): Paragraph {
+  if (ow === undefined || p.style.overflowWrap !== undefined) return p;
+  return { ...p, style: { ...p.style, overflowWrap: ow } };
 }
 
 /** A hard-break piece with nothing but empty runs. */
@@ -227,6 +234,10 @@ const OFFICE_ADVANCE_QUANTUM = 0.125;
  * leaves a visible margin for any remaining measurement noise.
  */
 const OFFICE_TEXTBOX_PADDING = 1.0;
+/** Caller units per pt, for the office defaults above (CSS px: 96 / 72). */
+function unitsPerPt(units: LayoutOptions['units']): number {
+  return units === 'px' ? 96 / 72 : 1;
+}
 
 /**
  * The measure profile `runFlow` installs for a layout, one frozen object per
@@ -333,6 +344,38 @@ export interface LayoutOptions {
    */
   textBoxPadding?: number;
   /**
+   * `overflow-wrap` for every paragraph that leaves `style.overflowWrap`
+   * unset (a paragraph's own value always wins). Unset = `'normal'`: a word
+   * wider than the line overflows it, as before.
+   *
+   * `'break-word'` breaks such a word at the last grapheme that fits, after
+   * the ordinary break opportunities (spaces, hyphens) are used up — what
+   * PowerPoint does: with `mode: 'office'` it reproduces PowerPoint's line
+   * breaks (checked on PowerPoint for Mac: lone long words, a long word after
+   * a short one, after a hyphen, before punctuation, digits, a box narrower
+   * than one glyph). It is opt-in, not the office default, because it also
+   * splits words under an intrinsic-width probe (`width: 1e-3`).
+   */
+  overflowWrap?: OverflowWrap;
+  /**
+   * Unit of every length in this layout — font sizes, frame sizes and the
+   * explicit `kernMinSize` / `advanceQuantum` / `textBoxPadding` alike. Only
+   * the **`mode: 'office'` defaults** depend on it, because they are
+   * PowerPoint constants defined in points:
+   *
+   * | default            | `'pt'` (default) | `'px'` (96 dpi, 1pt = 4/3 px) |
+   * | ------------------ | ---------------- | ----------------------------- |
+   * | `advanceQuantum`   | 0.125            | 1/6 ≈ 0.1667                  |
+   * | `kernMinSize`      | 12               | 16                            |
+   * | `textBoxPadding`   | 1                | 4/3 ≈ 1.333                   |
+   *
+   * `'pt'` keeps the previous behaviour. A caller that lays out in CSS px and
+   * leaves the office defaults on should pass `'px'`; otherwise it gets a
+   * 1/8 px grid and kerning from 9 pt. Explicit option values are never
+   * converted — they are already in the caller's unit.
+   */
+  units?: 'pt' | 'px';
+  /**
    * Fill `Span.notdefRanges` on every text span — the character ranges no
    * registered font covers. The SVG `glyph` preset always does this (it
    * resolves the same font anyway); set this to get it for the flat / browser
@@ -394,7 +437,8 @@ export function runFlow(
   // never kerns, `advanceQuantum: 0` turns the grid off. Other modes: plain advance sum.
   const office = options.mode === 'office';
   const useShaping = options.shaping ?? office;
-  const quantum = options.advanceQuantum ?? (office ? OFFICE_ADVANCE_QUANTUM : 0);
+  const perPt = unitsPerPt(options.units);
+  const quantum = options.advanceQuantum ?? (office ? OFFICE_ADVANCE_QUANTUM * perPt : 0);
   // Optical sizing (`opsz` = font size, CSS `font-optical-sizing: auto`) is the
   // browser default; office metrics stay on the registered instance.
   const noOpticalSizing = (options.mode ?? fontMetricsProvider.getMode()) === 'office';
@@ -402,7 +446,7 @@ export function runFlow(
     const saved = getMeasureProfile();
     const savedKey = getMeasureProfileKey();
     const shapeDefault = options.shaping === undefined;
-    const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE : undefined);
+    const kernMinSize = options.kernMinSize ?? (shapeDefault && office ? OFFICE_KERN_MIN_SIZE * perPt : undefined);
     setMeasureProfile(layoutProfile(useShaping, useShaping ? kernMinSize : undefined, useShaping && shapeDefault && office, quantum, noOpticalSizing));
     try {
       // The profile is installed: lay out directly (a nested runFlow with the
@@ -418,8 +462,9 @@ export function runFlow(
 
 /**
  * {@link runFlow} once autofit and the measure profile are settled. Reads
- * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont` and
- * `textBoxPadding` of `options` — never the shaping options.
+ * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont`,
+ * `overflowWrap`, `textBoxPadding` and `units` of `options` — never the
+ * shaping options.
  */
 function flowLayout(
   frame: TextFrame,
@@ -570,9 +615,19 @@ function flowLayout(
           contentWidth: maxWidth,
         };
       }
-      // No run to take a size from: the default font size. office: PowerPoint's
-      // 1.2 × size line box, baseline at OFFICE_BASELINE_RATIO.
-      const fontSize = DEFAULT_TEXT_STYLE.fontSize ?? 12;
+      // The end mark's style (`a:endParaRPr`) with a family: a strut line in
+      // that font, exactly like the empty piece after a final `\n`.
+      const end = p.endRunStyle;
+      if (end?.fontFamily !== undefined) {
+        return layoutSingleParagraph(
+          { ...p, children: [{ ...(end as TextRun), type: 'text', text: '' }] },
+          maxWidth, pIdx, listIndex, listMarkerWidth, { ...extras, strut: true },
+        );
+      }
+      // No run to take a size from: the end mark's size, else the default font
+      // size. office: PowerPoint's 1.2 × size line box, baseline at
+      // OFFICE_BASELINE_RATIO.
+      const fontSize = end?.fontSize ?? DEFAULT_TEXT_STYLE.fontSize ?? 12;
       const lineHeight = p.style.lineHeight;
       const office = (mode ?? fontMetricsProvider.getMode()) === 'office';
       const lineHeightPx = office ? Math.round(1.2 * fontSize * lineHeight * 100) / 100 : Math.round(fontSize * lineHeight);
@@ -617,7 +672,7 @@ function flowLayout(
 
   // For non-column layout, we use a single "virtual column" approach
   for (let i = 0; i < frame.paragraphs.length; i++) {
-    const p = officeDefaults(frame.paragraphs[i], officeMode);
+    const p = overflowWrapDefault(officeDefaults(frame.paragraphs[i], officeMode), options.overflowWrap);
 
     // Zero phase: split `pre`/`pre-line`/`pre-wrap` paragraphs on \n. A
     // trailing \n ends the paragraph's last line in CSS but opens one more,
@@ -625,6 +680,16 @@ function flowLayout(
     const pieces = splitParagraphAtHardBreaks(p);
     const hasHardBreak = pieces.length > 1;
     if (!officeMode && hasHardBreak && isEmptyPiece(pieces[pieces.length - 1].paragraph)) pieces.pop();
+    // office: the empty line after a final \n takes the end mark's style
+    // (`a:endParaRPr`) when the paragraph declares one.
+    const endStyle = p.endRunStyle;
+    if (endStyle && hasHardBreak) {
+      const last = pieces[pieces.length - 1];
+      if (isEmptyPiece(last.paragraph) && last.paragraph.children.length > 0) {
+        const run = last.paragraph.children[0] as TextRun;
+        pieces[pieces.length - 1] = { ...last, paragraph: { ...last.paragraph, children: [{ ...run, ...endStyle, text: '' } as TextRun] } };
+      }
+    }
     const subParagraphs = pieces.map((piece) => piece.paragraph);
 
     // Available inline size: colWidth if columns; otherwise the frame's inline
@@ -794,7 +859,7 @@ function flowLayout(
   }
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const textBox = allLines.length > 0
-    ? { x: r2(tbLeft), y: r2(boxTop), width: ceilWidth(tbRight - tbLeft + (options.textBoxPadding ?? (options.mode === 'office' ? OFFICE_TEXTBOX_PADDING : 0))), height: r2(inkBottom - boxTop) }
+    ? { x: r2(tbLeft), y: r2(boxTop), width: ceilWidth(tbRight - tbLeft + (options.textBoxPadding ?? (options.mode === 'office' ? OFFICE_TEXTBOX_PADDING * unitsPerPt(options.units) : 0))), height: r2(inkBottom - boxTop) }
     : { x: 0, y: 0, width: 0, height: 0 };
 
   // ── Post-layout rigid transform (writing-mode + rotation) ────────

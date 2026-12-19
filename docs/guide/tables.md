@@ -125,6 +125,34 @@ pattern **and** linecap can't be drawn as a single stroked rect (SVG has one
 `stroke-dasharray` per shape) — the renderer falls back to four `<line>`s,
 each with its own dasharray/linecap.
 
+### Border model: `cellBorders`
+
+```ts
+layoutTableFrame(table, { cellBorders: 'overlay' })
+```
+
+- **`'inset'`** (default) — CSS `box-sizing: border-box`: the border sits
+  inside the cell box and insets the content by its width on top of the
+  padding, so a border never overlaps the text.
+- **`'overlay'`** — PowerPoint / DrawingML: the border is drawn on the cell
+  edge and the text is placed by the padding (cell margins) alone. A border
+  of any width neither moves the text nor grows the row or column — the
+  layout equals that of the same table without borders.
+
+Each cell reports the inset it used as `TableCellLayoutResult.contentInset`;
+`renderTableToSVG` places the content by it. The stroke itself is painted the
+same way in both models (inside the cell box).
+
+## Text options
+
+`layoutTableFrame(table, options)` takes the text layout options of
+`layoutTextFrame` — `mode`, `onMissingFont`, `glyphAdvances`, `shaping`,
+`kernMinSize`, `advanceQuantum`, `textBoxPadding`, `markMissingGlyphs`,
+`units`, `overflowWrap` — and forwards them unchanged to every cell (content,
+`before` / `after`, the natural-width pass and nested tables), so text in a
+cell measures exactly like the same text in a plain text frame of the cell's
+content width.
+
 ## Cell content
 
 - **`verticalAlign`** (`'top'` default, `'middle'`, `'bottom'`) — positions
@@ -157,8 +185,20 @@ the cell's full height — a status dot before a label, a checkmark after it:
 ```
 
 They're laid out unwrapped at their own natural size and don't affect
-column-width measurement — a narrow column can make them overlap `content`,
-the same tradeoff `allowOverflow` accepts.
+column-width measurement. `before` starts at the content's own left edge, so
+with ordinary padding it overlaps the start of `content` (and a narrow column
+can make `after` overlap it too) — the same tradeoff `allowOverflow` accepts.
+
+To make room for them instead, set `slots: 'reserve'` on the cell style (or
+on `defaultCellStyle`): each slot's natural width plus `slotGap` (default `0`)
+is added to that side's content inset, so the text starts after the marker
+and ends before `after`, and auto-sized columns grow to fit marker + text —
+like a CSS `::before` inline box, or a bullet with a hanging indent in
+PowerPoint. The slots stay at the padding edge.
+
+```ts
+{ defaultCellStyle: { paddings: [4, 8], slots: 'reserve', slotGap: 4 }, rows: [ /* … */ ] }
+```
 
 ## Nested tables
 
