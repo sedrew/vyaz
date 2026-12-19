@@ -2,6 +2,23 @@
 
 Direction, not a schedule. Order within a section is rough priority.
 
+## Shipped since 0.7.2 (Unreleased)
+
+See `CHANGELOG.md` → Unreleased for details.
+
+- `LayoutOptions.units: 'pt' | 'px'` — office-mode defaults (1/8 pt grid,
+  kerning from 12 pt, 1 pt text-box padding) converted for px callers.
+- `TableLayoutOptions.cellBorders: 'overlay'` — PowerPoint's table border
+  model: the border does not move the cell text.
+- `Paragraph.endRunStyle` (≈ `a:endParaRPr`) — sizes empty paragraphs and the
+  empty line after a final `\n` in office mode.
+- `LayoutOptions.overflowWrap` — layout-wide default; with `mode: 'office'`,
+  `'break-word'` matches PowerPoint's breaks of overlong words.
+- `TableCellStyle.slots: 'reserve'` + `slotGap` — room for `before` / `after`.
+- Fixes: a font family with a quote in its name; table cells now get the text
+  layout options; `Span.glyphAdvances` carry kerning / ligatures (the `glyph`
+  preset no longer paints kerned text wider than measured).
+
 ## Next
 
 - **`mode: 'office'` justify on lines mixing space sizes or tracked spaces.**
@@ -29,14 +46,12 @@ Direction, not a schedule. Order within a section is rough priority.
   function, so motion tools (Remotion, Motion Canvas) can re-lay out every
   frame — a Remotion promo reel built on Vyaz does exactly that, and had to
   rebuild two things the engine already knows:
-  - **Character offset on `Span`.** A span carries `pIdx`, `itemIndex` and
-    `text`, but not where its text starts in the paragraph, so mapping a span
-    character back to the source means re-accumulating `span.text.length`
-    from `line.startIndex` (fragile around markers and collapsed spaces).
-    Add `span.startIndex` (offset in the paragraph's text) — enough to key
-    every glyph to a stable source character and animate it between two
-    layouts (FLIP). Run-level identity already flows through: `TextRun.data`
-    is copied into `span.style.data`.
+  - ~~**Character offset on `Span`.** Add `span.startIndex` (offset in the
+    paragraph's text) — enough to key every glyph to a stable source
+    character and animate it between two layouts (FLIP).~~ Shipped:
+    `Span.startIndex` / `endIndex` (half-open range in the paragraph's text,
+    `LayoutTypes.ts`). Run-level identity already flows through:
+    `TextRun.data` is copied into `span.style.data`.
   - **Word / segment boundaries in the result.** Line breaking already
     segments with `Intl.Segmenter` (`granularity: 'word'`, vendored pretext
     `analysis.js`), but the result exposes no word index, so a caller
@@ -84,7 +99,10 @@ Direction, not a schedule. Order within a section is rough priority.
   - **CSS strut** — a line box is at least the paragraph font's own inline box
     in CSS; the document model has no paragraph-level font, so a line made
     only of smaller runs (`<small>`, a lone `<sub>`) comes out shorter than in
-    Chrome. Needs a paragraph default font on `ParagraphStyle`.
+    Chrome. Needs a paragraph default font on `ParagraphStyle`. (Empty lines
+    can already be sized by `Paragraph.endRunStyle` — the office
+    `a:endParaRPr` counterpart — but that does not raise a line that has
+    smaller text on it.)
   - **`<sup>` / `<sub>`** — Chrome: `font-size: smaller` (parent / 1.2),
     raise by `parentSize / 3 + 1`, lower by `parentSize / 5 + 1`, nested
     shifts add up (`<sup><sub>` sits just above the baseline). vyaz: fixed
@@ -93,6 +111,14 @@ Direction, not a schedule. Order within a section is rough priority.
   - **Skip-ink on explicit decoration lines** — mixed-size underlines are
     drawn as `<line>`s (decorating-box rule) and cross descenders; Chrome
     skips them. Needs glyph outlines at the underline band.
+- **Re-vendor pretext after 1.0.1 / 1.1.** Upstream `main` after 1.0.0 fixed
+  line breaking around U+200B (ZERO WIDTH SPACE) (chenglou/pretext #521,
+  #525), not released yet. Pull it in with `vendor:pretext` once a release
+  ships, keeping the vendored patches (`VENDOR.json`).
+- **Browser bundle duplicates fontkit.** `dist/index.browser.js` inlines
+  fontkit 2.0.4, so a consumer that also uses fontkit ships it twice. Mark it
+  `external` in the browser build (and declare it as a dependency the bundler
+  resolves), or move to fontkit 3 and re-check the measured widths.
 - **Per-glyph font fallback** — walk a family chain for a missing code point
   instead of falling back to `.notdef` / a `0.5em` estimate.
 - **`text-decoration` styles** — dashed / dotted / wavy, custom colour and
@@ -189,9 +215,9 @@ Direction, not a schedule. Order within a section is rough priority.
     fall back to the flat `0.75` (unverified for that case). Only Unifont
     tested; needs a second such font to derive a real rule instead of a guess.
   - **Office parity gaps found by `text-features-run.ts`** (2026-10-22,
-    `TEXT-FEATURES-RESULTS.md` §9–12): `glyphAdvances` are unshaped while span
-    widths are shaped, so the glyph preset draws a kerned pair apart
-    (`Tr` 48 pt: 1.7 pt); negative `spc` moves the break space to the next line; a PPTX `baseline`
+    `TEXT-FEATURES-RESULTS.md` §9–12): ~~`glyphAdvances` are unshaped while
+    span widths are shaped, so the glyph preset draws a kerned pair apart
+    (`Tr` 48 pt: 1.7 pt)~~ (fixed, Unreleased after 0.7.2); negative `spc` moves the break space to the next line; a PPTX `baseline`
     other than ±30/25 % has no way into `script` (a `baselineShift` would
     carry it); the subscript sits ~1.2 pt higher in PowerPoint's PDF than
     25 % gives, unexplained.
@@ -200,10 +226,17 @@ Direction, not a schedule. Order within a section is rough priority.
     fonts, 1pt fit padding — verified on the 1336-box `gen-stress.ts` deck). Still open: the original "5 lines vs 3"
     mixed-size run (`mixed-run` in `kern-context.pptx`, re-check with the new
     model), kerning of pairs around a space (Times New Roman 16pt line ≈1.5pt
-    short while pretext measured word by word; pretext 1.0 now counts the
-    font's kerning with the space — re-measure against PowerPoint), `AV`/`LT` in Times New Roman
+    short while pretext measured word by word — the engine side is fixed in
+    0.7.0, "Kerning with the space"; what is left is re-measuring that line
+    against PowerPoint), `AV`/`LT` in Times New Roman
     (0.36pt tighter in PowerPoint than the font), STIX Two Text (kerned in
     PowerPoint without a `kern` table).
+  - **Thick table borders** — with `cellBorders: 'overlay'` the text already
+    sits where PowerPoint puts it, but PowerPoint draws a cell border centred
+    on the grid line (half outside the cell, so a 4 pt border grows the table
+    by 2 pt per side) while `renderTableToSVG` paints it inside the cell box.
+    Below a point for ¼–1 pt borders; an opt-in centred stroke would change
+    the table's outer size (see `DECISIONS.md` §2).
   - **`<a:spcPts>`** (absolute-point line spacing, vs. today's `spcPct`-only
     multiplier) — needs a `lineHeightPts` / `lineHeightUnit` on
     `ParagraphStyle`.
