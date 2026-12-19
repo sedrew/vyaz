@@ -20,7 +20,7 @@
  *   4. If frame.height is set, lines overflow to next column when colHeight exceeded
  *   5. If no frame.height, columns are infinite (all lines stay in column 0)
  */
-import type { TextFrame, ListStyle, VerticalAlignment, Paragraph, WritingMode, TextRun } from '../types/Document.js';
+import type { TextFrame, ListStyle, VerticalAlignment, Paragraph, WritingMode, TextRun, OverflowWrap } from '../types/Document.js';
 import { DEFAULT_TEXT_STYLE } from '../types/Document.js';
 import type { Line, LayoutWarning } from '../types/LayoutTypes.js';
 import { paragraphLayoutEngine, ParagraphLayoutEngine } from './ParagraphLayoutEngine.js';
@@ -144,12 +144,19 @@ function getMarkerTextHelper(listStyle: ListStyle, listIndex: number): string {
  *
  * `overflowWrap` keeps its `'normal'` default even here: PowerPoint does break
  * an overlong word inside, but `'break-word'` would also split words under an
- * intrinsic-width probe (`width: 1e-3`). Pass `overflowWrap: 'break-word'` for
+ * intrinsic-width probe (`width: 1e-3`). Pass `overflowWrap: 'break-word'` (on
+ * the paragraph, or for the whole layout via `LayoutOptions.overflowWrap`) for
  * PowerPoint parity in a real box.
  */
 function officeDefaults(p: Paragraph, office: boolean): Paragraph {
   if (!office || p.style.whiteSpace !== undefined) return p;
   return { ...p, style: { ...p.style, whiteSpace: 'pre-wrap' } };
+}
+
+/** {@link LayoutOptions.overflowWrap}: the default for a paragraph that leaves its own unset. */
+function overflowWrapDefault(p: Paragraph, ow: OverflowWrap | undefined): Paragraph {
+  if (ow === undefined || p.style.overflowWrap !== undefined) return p;
+  return { ...p, style: { ...p.style, overflowWrap: ow } };
 }
 
 /** A hard-break piece with nothing but empty runs. */
@@ -337,6 +344,20 @@ export interface LayoutOptions {
    */
   textBoxPadding?: number;
   /**
+   * `overflow-wrap` for every paragraph that leaves `style.overflowWrap`
+   * unset (a paragraph's own value always wins). Unset = `'normal'`: a word
+   * wider than the line overflows it, as before.
+   *
+   * `'break-word'` breaks such a word at the last grapheme that fits, after
+   * the ordinary break opportunities (spaces, hyphens) are used up — what
+   * PowerPoint does: with `mode: 'office'` it reproduces PowerPoint's line
+   * breaks (checked on PowerPoint for Mac: lone long words, a long word after
+   * a short one, after a hyphen, before punctuation, digits, a box narrower
+   * than one glyph). It is opt-in, not the office default, because it also
+   * splits words under an intrinsic-width probe (`width: 1e-3`).
+   */
+  overflowWrap?: OverflowWrap;
+  /**
    * Unit of every length in this layout — font sizes, frame sizes and the
    * explicit `kernMinSize` / `advanceQuantum` / `textBoxPadding` alike. Only
    * the **`mode: 'office'` defaults** depend on it, because they are
@@ -442,7 +463,8 @@ export function runFlow(
 /**
  * {@link runFlow} once autofit and the measure profile are settled. Reads
  * `glyphAdvances`, `markMissingGlyphs`, `mode`, `onMissingFont`,
- * `textBoxPadding` and `units` of `options` — never the shaping options.
+ * `overflowWrap`, `textBoxPadding` and `units` of `options` — never the
+ * shaping options.
  */
 function flowLayout(
   frame: TextFrame,
@@ -650,7 +672,7 @@ function flowLayout(
 
   // For non-column layout, we use a single "virtual column" approach
   for (let i = 0; i < frame.paragraphs.length; i++) {
-    const p = officeDefaults(frame.paragraphs[i], officeMode);
+    const p = overflowWrapDefault(officeDefaults(frame.paragraphs[i], officeMode), options.overflowWrap);
 
     // Zero phase: split `pre`/`pre-line`/`pre-wrap` paragraphs on \n. A
     // trailing \n ends the paragraph's last line in CSS but opens one more,

@@ -160,7 +160,7 @@ export interface TableLayoutResult {
  */
 export type TableTextLayoutOptions = Pick<
   LayoutOptions,
-  'glyphAdvances' | 'shaping' | 'kernMinSize' | 'advanceQuantum' | 'textBoxPadding' | 'markMissingGlyphs' | 'units'
+  'glyphAdvances' | 'shaping' | 'kernMinSize' | 'advanceQuantum' | 'textBoxPadding' | 'markMissingGlyphs' | 'units' | 'overflowWrap'
 >;
 
 export interface TableLayoutOptions extends TableTextLayoutOptions {
@@ -200,7 +200,7 @@ export interface TableLayoutOptions extends TableTextLayoutOptions {
 const MAX_NESTED_TABLE_DEPTH = 50;
 
 /** Keys of {@link TableTextLayoutOptions}, forwarded to every cell. */
-const TEXT_OPTION_KEYS = ['glyphAdvances', 'shaping', 'kernMinSize', 'advanceQuantum', 'textBoxPadding', 'markMissingGlyphs', 'units'] as const satisfies readonly (keyof TableTextLayoutOptions)[];
+const TEXT_OPTION_KEYS = ['glyphAdvances', 'shaping', 'kernMinSize', 'advanceQuantum', 'textBoxPadding', 'markMissingGlyphs', 'units', 'overflowWrap'] as const satisfies readonly (keyof TableTextLayoutOptions)[];
 
 /** `TableCell.content` discriminator — a `TableFrame` has `rows`, a `TextFrame` has `paragraphs`. */
 function isNestedTable(content: TextFrame | TableFrame): content is TableFrame {

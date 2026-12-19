@@ -104,3 +104,31 @@ too (Word does, PowerPoint's behaviour for a non-empty line was not
 verified, and it would change existing layouts); a frame-level default
 (less precise than per paragraph, which is what DrawingML stores).
 `@vyaz/converters` does not set it yet.
+
+## 6. Breaking a word wider than the box
+
+**Decision.** New `LayoutOptions.overflowWrap` (`'normal' | 'break-word' |
+'anywhere'`), the default for every paragraph that leaves
+`style.overflowWrap` unset; a paragraph's own value wins. Unset keeps the
+old behaviour (`'normal'`, the word overflows) in every mode, office
+included. Tables forward it to cell text.
+
+**PowerPoint check.** A probe deck (Arial 12–18 pt, insets 0, boxes 5–100 pt;
+lone long words, a long word after a short one, after a hyphen, before
+punctuation, digits, a box narrower than one glyph) was laid out by
+PowerPoint for Mac 16.x and its lines read through the object model.
+PowerPoint uses the ordinary break opportunities first (space, hyphen) and
+then breaks the word at the last grapheme that still fits — exactly CSS
+`overflow-wrap: break-word`. vyaz with `mode: 'office'` +
+`overflowWrap: 'break-word'` reproduced all 8 cases line for line; they are
+frozen in `tests/overflow-wrap-option.test.ts`.
+
+**Why opt-in even in office mode.** The task asks for the old default, and
+`'break-word'` also splits words under an intrinsic-width probe
+(`width: 1e-3`), which existing office callers use for min-content sizing
+(see `tests/overflow-wrap.test.ts`).
+
+**Alternatives.** A new `'office'` value that maps to `'break-word'` only in
+office mode (no behavioural difference was found that would justify a
+fourth value); making `'break-word'` the office default (breaks intrinsic
+probes and the "default unchanged" rule).

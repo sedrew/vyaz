@@ -99,7 +99,8 @@ export type LineBreak = 'auto' | 'loose' | 'normal' | 'strict' | 'anywhere';
  * `'normal'` (the default) matches real browsers: a word wider than the
  * available width overflows the line rather than being split. PowerPoint
  * breaks such a word inside instead — pass `'break-word'` for that in
- * `mode: 'office'` (scripts/office-metrics/TEXT-FEATURES-RESULTS.md); it is
+ * `mode: 'office'` (here, or for a whole layout via
+ * `LayoutOptions.overflowWrap`; scripts/office-metrics/TEXT-FEATURES-RESULTS.md); it is
  * not the office default because it would also split words under an
  * intrinsic-width probe (`width: 1e-3`).
  * `'break-word'` / `'anywhere'` force a break at grapheme boundaries
