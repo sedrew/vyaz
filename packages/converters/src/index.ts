@@ -12,6 +12,8 @@
  *
  * Lossy by design — a formatted-text importer, not a web-page renderer. See
  * `PLAN.md` for the coverage matrix.
+ *
+ * @module
  */
 import type { TextFrame } from '@vyaz/core';
 import { resolveOptions, type HtmlConvertOptions } from './options.js';

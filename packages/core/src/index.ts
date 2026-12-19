@@ -11,6 +11,8 @@
  *
  * - `index.ts` (Node.js / Bun) — full API including SystemFontRegistry
  * - `index.browser.ts` (browser) — browser-safe subset (no node:fs)
+ *
+ * @module
  */
 
 // ── Input types (Logical level) — stable ───────────────────────────────

@@ -3,6 +3,8 @@
  *
  * Kept out of the main entry so production consumers never pull `js-yaml`
  * or the invariant-checking code into their bundle.
+ *
+ * @module
  */
 
 // ── Line-box invariants ───────────────────────────────────────────────
