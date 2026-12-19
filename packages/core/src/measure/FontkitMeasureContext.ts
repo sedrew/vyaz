@@ -686,6 +686,98 @@ function computePx(raw: any, scale: number, fontSize: number, text: string, prof
   return width;
 }
 
+/**
+ * Per-UTF-16-unit advances (px) of `text` under a `'shape'` profile, summing
+ * to exactly what {@link measurePx} measures: each shaped glyph gets its
+ * grid-snapped base advance plus its kerning delta (the same formula as the
+ * width sum), and a glyph covering several code points (a ligature) splits
+ * its advance among them in proportion to their own advances. A
+ * low-surrogate slot is 0, as in the per-code-point array.
+ *
+ * Returns `null` for an `'advance'` profile, or when the shaped glyphs cannot
+ * be mapped back to `text` in order (reordering scripts, a throwing shaper) —
+ * the caller then keeps the per-code-point advances.
+ */
+export function shapedCharAdvances(
+  raw: any,
+  scale: number,
+  fontSize: number,
+  text: string,
+  prof: MeasureProfile = profile,
+): Float32Array | null {
+  if (prof.engine !== 'shape' || !text) return null;
+  const q = prof.advanceQuantum ? prof.advanceQuantum : 0;
+  const noKern =
+    (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
+    (prof.kernRequiresTable === true && !hasKernTable(raw));
+  const features = noKern ? { ...prof.features, kern: false } : prof.features;
+  let run: any;
+  try {
+    run = raw.layout(text, features ? { ...features } : undefined);
+  } catch {
+    return null;
+  }
+  const glyphs = run.glyphs ?? [];
+  const positions = run.positions ?? [];
+  if (!(glyphs.length > 0 && glyphs.some((g: any) => g.id !== 0))) return null;
+  const own = (cp: number): number => {
+    const a = codePointAdvance(raw, cp);
+    return a != null ? (q ? Math.round((a * scale) / q) * q : a * scale) : fontSize * MISSING_GLYPH_FACTOR;
+  };
+  const out = new Float32Array(text.length);
+  let idx = 0;
+  let last = -1;
+  for (let g = 0; g < glyphs.length; g++) {
+    const glyph = glyphs[g];
+    let target: number;
+    if (glyph.id === 0) {
+      target = fontSize * MISSING_GLYPH_FACTOR;
+    } else {
+      const base = glyph.advanceWidth ?? 0;
+      const shaped = positions[g]?.xAdvance ?? base;
+      target = q ? Math.round((base * scale) / q) * q + (shaped - base) * scale : shaped * scale;
+    }
+    const cps: number[] = glyph.codePoints ?? [];
+    if (cps.length === 0) {
+      // a glyph that covers no code point: its advance goes to the previous slot
+      if (last < 0) return null;
+      out[last] += target;
+      continue;
+    }
+    if (cps.length === 1) {
+      if (idx >= text.length || text.codePointAt(idx) !== cps[0]) return null;
+      out[idx] = target;
+      last = idx;
+      idx += cps[0] > 0xffff ? 2 : 1;
+      continue;
+    }
+    // A ligature: its code points share the glyph's advance in proportion to
+    // their own advances (no single letter is squeezed by the whole delta).
+    const slots: number[] = [];
+    let ownSum = 0;
+    for (let k = 0; k < cps.length; k++) {
+      if (idx >= text.length || text.codePointAt(idx) !== cps[k]) return null;
+      slots.push(idx);
+      out[idx] = glyph.id === 0 ? 0 : own(cps[k]);
+      ownSum += out[idx];
+      idx += cps[k] > 0xffff ? 2 : 1;
+    }
+    if (glyph.id === 0 || ownSum <= 0) {
+      for (const sl of slots) out[sl] = 0;
+      out[slots[0]] = target;
+    } else {
+      let given = 0;
+      for (let k = 0; k < slots.length - 1; k++) {
+        out[slots[k]] = (out[slots[k]] * target) / ownSum;
+        given += out[slots[k]];
+      }
+      out[slots[slots.length - 1]] = target - given;
+    }
+    last = slots[slots.length - 1];
+  }
+  return idx === text.length ? out : null;
+}
+
 /** CSS generic family keywords — pretext probes `16px serif` / `16px monospace` itself. */
 const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui']);
 

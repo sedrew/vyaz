@@ -26,6 +26,18 @@ under *Fixed*.
   `before` / `after` and nested tables. `TableLayoutOptions` now extends the
   new `TableTextLayoutOptions` and forwards all of them.
 
+- **The `glyph` preset painted kerned text wider than its measured width.**
+  With shaping on (`shaping: true`, or `mode: 'office'` for kern-table fonts
+  from 12 pt) the span width came from the shaped run, but
+  `Span.glyphAdvances` were the plain per-code-point advances, so the
+  per-glyph `x` positions ignored kerning and ligatures (Arial 20 pt
+  "AVATAR WAVE": 144.75 summed vs 136.59 measured). They now come from the
+  same shaped run and sum to the span width; a ligature's advance is split
+  among its letters in proportion to their own advances. Goldens changed:
+  `office-cases/line-spacing-{100,150,200,stacked}/glyph.svg` — the `ffi` of
+  "office" (a Roboto ligature) now spans its measured width, shifting the
+  rest of that line 1.5 px left.
+
 ### Added
 
 - **`TableLayoutOptions.cellBorders: 'inset' | 'overlay'`.** `'overlay'` is
