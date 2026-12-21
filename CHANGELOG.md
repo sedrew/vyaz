@@ -65,6 +65,10 @@ item when it closes or advances one.
   (0.5 em), where a browser paints nothing. Each `<bdi>` / `<bdo>` from the
   converter widened its line by 1 em. They now measure zero in both the
   `advance` and `shape` profiles and are not reported as `.notdef`.
+- **`@vyaz/renderer` / `@vyaz/converters`: an image or a nested table in an
+  HTML table cell painted as a grey placeholder.** `renderTableToSVG` had no
+  way to get the cell's inline-box fragments. It now takes `inlineBoxes`
+  (forwarded to every cell and slot), and the converter passes its own.
 - `@vyaz/converters`: adjacent runs with the same style but different
   `TextRun.data` (two links side by side) were merged. The first `href`
   covered both.

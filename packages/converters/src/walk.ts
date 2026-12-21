@@ -734,7 +734,8 @@ function handleTable(tableEl: Element, para: ParagraphStyle, run: RunStyle, ctx:
     // from failing the whole document; a real @vyaz/converters consumer should still
     // register every family it cares about before calling htmlToTextFrame.
     const result = layoutTableFrame(tableFrame, { mode: ctx.opts.mode, onMissingFont: 'substitute' });
-    svg = renderTableToSVG(result);
+    // cells may hold inline boxes of their own (images, svg, nested tables)
+    svg = renderTableToSVG(result, { inlineBoxes: ctx.inlineBoxes });
     width = result.width;
     height = result.height;
   } catch (e) {
@@ -878,10 +879,9 @@ function handleDetails(el: Element, para: ParagraphStyle, run: RunStyle, pre: bo
 
   const body = Array.from(el.childNodes).filter((n) => n !== summary);
   if (open) {
-    const bodyPara: ParagraphStyle = { ...para, leftIndent: (para.leftIndent ?? 0) + Math.round(ctx.opts.baseSize) };
-    // Walk the body as if it were a container of its own.
+    // Walk the body as if it were a container of its own (no indent — a browser gives it none).
     const holder = { childNodes: body } as unknown as Element;
-    processChildren(holder, bodyPara, run, pre, ctx);
+    processChildren(holder, para, run, pre, ctx);
   } else if (body.some((n) => n.nodeType === NODE_ELEMENT || (n.nodeValue ?? '').trim() !== '')) {
     ctx.col.warn('details-collapsed', 'details', "closed <details> — body hidden as in a browser (details: 'expand' shows it)");
   }
