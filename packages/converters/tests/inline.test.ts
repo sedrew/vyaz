@@ -90,10 +90,11 @@ describe('inline formatting', () => {
     expect(text(one('<p><q>hi</q></p>'))).toBe('“hi”');
   });
 
-  test('abbr keeps text, warns about title', () => {
+  test('abbr keeps text, title carried on TextRun.data.title', () => {
     const r = convert('<p><abbr title="HyperText">HTML</abbr></p>');
     expect(text(r.frame.paragraphs[0])).toBe('HTML');
-    expect(r.warnings.some((w) => w.code === 'abbr-title-lost')).toBe(true);
+    expect(r.frame.paragraphs[0].children[0].data).toEqual({ title: 'HyperText' });
+    expect(r.warnings).toEqual([]);
   });
 });
 

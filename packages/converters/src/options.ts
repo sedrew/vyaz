@@ -42,7 +42,7 @@ export interface HtmlConvertOptions {
   linkColor?: string;
   /** Per-level heading size multipliers over `baseFont.size`. */
   headingScale?: Partial<Record<'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6', number>>;
-  /** `<br>` handling: `'newline'` keeps one paragraph (`\n`), `'paragraph'` splits. */
+  /** `<br>` handling: `'newline'` keeps one paragraph (`\n`), `'paragraph'` ends the paragraph and starts a new one with the same style. */
   hardBreak?: 'newline' | 'paragraph';
   /** Fallback for unmapped elements. Default `'drop'`. */
   onUnsupported?: UnsupportedPolicy;
@@ -59,6 +59,21 @@ export interface HtmlConvertOptions {
   resolveImage?: (el: Element) => ResolvedImage | undefined;
   /** Parse an HTML string into a `Document` when no global `DOMParser` exists. */
   parse?: (html: string) => Document;
+  /**
+   * Language used for `<q>` quote marks when no ancestor carries a `lang`
+   * attribute. BCP 47 tag, only the primary subtag matters. Default `'en'`.
+   */
+  lang?: string;
+  /**
+   * `<details>` without `open`: `'as-is'` (default) shows only the summary, as
+   * a browser does; `'expand'` shows the body too.
+   */
+  details?: 'as-is' | 'expand';
+  /**
+   * Nested `<table>` depth cap. A table nested deeper than this is flattened
+   * to one text paragraph per row (warning `table-depth-exceeded`). Default `8`.
+   */
+  maxTableDepth?: number;
 }
 
 export interface ResolvedOptions {
@@ -76,6 +91,9 @@ export interface ResolvedOptions {
   resolveStyle?: (el: Element) => Partial<TextRun> | undefined;
   resolveImage?: (el: Element) => ResolvedImage | undefined;
   parse?: (html: string) => Document;
+  lang: string;
+  details: 'as-is' | 'expand';
+  maxTableDepth: number;
 }
 
 const DEFAULT_HEADING_SCALE = { h1: 2, h2: 1.5, h3: 1.25, h4: 1.1, h5: 1, h6: 0.9 } as const;
@@ -96,5 +114,8 @@ export function resolveOptions(o: HtmlConvertOptions = {}): ResolvedOptions {
     resolveStyle: o.resolveStyle,
     resolveImage: o.resolveImage,
     parse: o.parse,
+    lang: o.lang ?? 'en',
+    details: o.details ?? 'as-is',
+    maxTableDepth: o.maxTableDepth ?? 8,
   };
 }

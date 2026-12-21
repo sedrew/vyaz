@@ -109,9 +109,15 @@ describe('frame assembly', () => {
 describe('dropped + warnings', () => {
   // <table> itself converts now — see tables.test.ts.
 
-  test('media + form controls dropped', () => {
-    const { dropped } = convert('<video src="x"></video><input><button>go</button>');
-    expect(dropped.map((d) => d.tag).sort()).toEqual(['button', 'input', 'video']);
+  test('media + form controls fall back to text instead of being dropped', () => {
+    const { frame, dropped } = convert('<video src="x.mp4"></video><input value="v"><button>go</button>');
+    expect(dropped).toEqual([]);
+    expect(text(frame.paragraphs[0])).toBe('[video: x.mp4]vgo');
+  });
+
+  test('non-content elements are still dropped', () => {
+    const { dropped } = convert('<p>a</p><script>x()</script><style>p{}</style><datalist><option>o</option></datalist>');
+    expect(dropped.map((d) => d.tag).sort()).toEqual(['datalist', 'script', 'style']);
   });
 
   test('onUnsupported:"throw" for an unknown tag', () => {

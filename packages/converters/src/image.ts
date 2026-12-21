@@ -58,7 +58,8 @@ function imageFragment(href: string, w: number, h: number): string {
  * Resolve one `<img>`. `style` supplies the font fields the inline-box run
  * needs to sit in the line (it is measured as a single `￼` glyph).
  */
-export function resolveImg(el: Element, opts: ResolvedOptions, col: Collector): ImgResult {
+export function resolveImg(el: Element, opts: ResolvedOptions, col: Collector, srcAttr = 'src'): ImgResult {
+  const tag = el.tagName.toLowerCase();
   const alt = (el.getAttribute?.('alt') ?? '').trim();
   const altFallback = (): ImgResult => (alt ? { kind: 'text', text: alt } : { kind: 'drop' });
 
@@ -69,24 +70,24 @@ export function resolveImg(el: Element, opts: ResolvedOptions, col: Collector): 
       if (r.width > 0 && r.height > 0 && r.svg) {
         return { kind: 'box', width: r.width, height: r.height, svg: r.svg };
       }
-      col.warn('img-resolve-invalid', 'img', 'resolveImage() returned a value with no size or svg — ignored');
+      col.warn('img-resolve-invalid', tag, 'resolveImage() returned a value with no size or svg — ignored');
     }
   }
 
   // 2. Built-in handler.
-  const src = (el.getAttribute?.('src') ?? '').trim();
+  const src = (el.getAttribute?.(srcAttr) ?? '').trim();
   if (!src) {
-    col.warn('img-no-src', 'img', 'no src — dropped');
+    col.warn('img-no-src', tag, 'no src — dropped');
     return altFallback();
   }
 
   const isData = src.startsWith('data:');
   if (isData && !DATA_IMAGE_RE.test(src)) {
-    col.warn('img-src-unsafe', 'img', `data: src is not an image type — dropped`);
+    col.warn('img-src-unsafe', tag, `data: src is not an image type — dropped`);
     return altFallback();
   }
   if (!isData && UNSAFE_SCHEME_RE.test(src)) {
-    col.warn('img-src-unsafe', 'img', `src="${src.slice(0, 40)}…" has a disallowed scheme — dropped`);
+    col.warn('img-src-unsafe', tag, `src="${src.slice(0, 40)}…" has a disallowed scheme — dropped`);
     return altFallback();
   }
 
@@ -104,7 +105,7 @@ export function resolveImg(el: Element, opts: ResolvedOptions, col: Collector): 
     }
   }
   if (w === undefined || h === undefined) {
-    col.warn('img-no-dimensions', 'img', 'no width/height and none could be inferred — dropped');
+    col.warn('img-no-dimensions', tag, 'no width/height and none could be inferred — dropped');
     return altFallback();
   }
 
@@ -115,7 +116,7 @@ export function resolveImg(el: Element, opts: ResolvedOptions, col: Collector): 
   if (opts.images === 'embed') {
     col.warn(
       'img-remote-not-embedded',
-      'img',
+      tag,
       `images:'embed' can't fetch "${src.slice(0, 40)}…" synchronously — linked instead; pre-resolve it in resolveImage() to inline the bytes`,
     );
   }
