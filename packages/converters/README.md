@@ -55,6 +55,7 @@ htmlToTextFrame(html, { parse: (h) => parseHTML(`<!doctype html><html><body>${h}
 | `details` | `'as-is'` | closed `<details>` shows only its summary, as a browser does; `'expand'` shows the body |
 | `maxTableDepth` | `8` | a `<table>` nested deeper is flattened to text rows (`table-depth-exceeded`) |
 | `inlineSvg` | `'sanitize'` | inline `<svg>` → sanitized inline box; `'drop'` records it in `dropped[]` |
+| `controls` | `'svg'` | checkboxes, radios, the `select` arrow, the `details` triangle and task-list boxes: `'svg'` draws them like Chrome as inline boxes; `'glyph'` uses ☐ ☑ ○ ◉ ▾ ▸ |
 
 ### Fonts must line up with the paint target
 
@@ -80,13 +81,13 @@ to text with a warning rather than disappearing.
 | text blocks | `p`, `h1`–`h6`, `blockquote`, `pre`, `address`, `legend`, `figcaption`, `dt`/`dd`, `hr` | paragraph styles (heading scale, indents, left rule, `whiteSpace: 'pre'`) |
 | containers | `div`, `section`, `article`, `nav`, `aside`, `header`, `footer`, `main`, `hgroup`, `search`, `form`, `dl`, `body` | transparent; `align="…"` applies |
 | containers with style | `center` (centred), `figure` (40 px indents), `fieldset` (indent + left rule) | paragraph style of the content |
-| lists | `ul`, `ol`, `menu`, `dir`, `li` | `listStyle` with `level`; `ol start` / `type`, `li value`, `ul type`; GFM task lists → ☐ / ☑ marker |
+| lists | `ul`, `ol`, `menu`, `dir`, `li` | `listStyle` with `level`; `ol start` / `type`, `li value`, `ul type`; GFM task lists → a checkbox in the marker zone |
 | inline style | `strong`/`b`, `em`/`i`/`cite`/`dfn`/`var`, `u`/`ins`, `s`/`strike`/`del`, `sup`, `sub`, `small`, `big`, `mark`, `code`/`kbd`/`samp`/`tt`, `font` (`color`/`face`/`size`), `span` + `style=""` | run style |
 | inline semantics | `a` (`data.href`), `abbr`/`acronym`/`dfn` (`data.title`), `time` (`data.datetime`), `data` (`data.value`), `q` (quotes by `lang`, nested level alternates), `nobr` (no-break spaces), `wbr` (U+200B), `label`, `output`, `button`, `slot`, custom elements | run text / `TextRun.data` |
 | bidi | `bdi`, `bdo`, any `dir="…"` on inline content | Unicode isolates / overrides in the text (the paint target applies them) |
 | ruby | `ruby`, `rb`, `rt`, `rp`, `rtc` | annotation inline after its base, smaller, in parentheses (`ruby-inline`) |
-| disclosure | `details`/`summary`, `dialog` | ▸ / ▾ summary line; closed body hidden (`details-collapsed`); closed `dialog` dropped |
-| form controls | `input`, `select`, `textarea` | static text: ☐ ☑ ○ ◉, value, grey placeholder, selected option + ▾, `[Submit]` (`form-control-static`); `input type=image` as an image |
+| disclosure | `details`/`summary`, `dialog` | summary led by a disclosure triangle; closed body hidden (`details-collapsed`); closed `dialog` dropped |
+| form controls | `input`, `select`, `textarea` | checkbox / radio icons, value, grey placeholder, selected option + arrow, `[Submit]` (`form-control-static`); `input type=image` as an image |
 | graphics | `img`, `picture` (its `img`), `svg` (sanitized), `meter`, `progress` (generated bars), `table` | inline boxes |
 | media / embeds | `video` (poster), `audio`, `object` (`image/*` data), `canvas`, `iframe`, `embed`, `frame`, `applet` | poster → fallback content → `[tag: title]` link placeholder (`embed-as-placeholder`) |
 | other | `math` | plain text, annotations skipped (`mathml-as-text`) |
@@ -104,9 +105,13 @@ inherit (an outer box wins; `text-decoration: none` clears it). The SVG
 `browser` preset uses it to draw the line the way Chrome does when the
 decorated text mixes sizes.
 
-Fonts must have the glyphs the converter emits: ☐ ☑ ○ ◉ ▾ ▸ (form
-controls, task lists, `details`) and the quote marks of the languages you
-convert.
+Checkboxes, radio buttons, the `<select>` arrow, the `<details>` triangle
+and task-list boxes are drawn as inline-box SVG shaped like Chrome's
+controls: sized from the font size (a 13 px box at 16 px), UA margins
+included, accent blue `#0075ff` when checked, greyed when `disabled`.
+`controls: 'glyph'` switches back to the characters ☐ ☑ ○ ◉ ▾ ▸, which the
+font must then have. The quote marks of the languages you convert must be
+in the font either way.
 
 ### Inline SVG
 

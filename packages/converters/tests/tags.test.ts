@@ -166,17 +166,17 @@ describe('grouping / sectioning', () => {
 
 describe('details / summary / dialog', () => {
   test('closed details: summary with ▸, body hidden with a warning', () => {
-    const r = convert('<details><summary>More</summary><p>hidden</p></details>');
+    const r = convert('<details><summary>More</summary><p>hidden</p></details>', { controls: 'glyph' });
     expect(r.frame.paragraphs.map(text)).toEqual(['▸ More']);
     expect(r.warnings.some((w) => w.code === 'details-collapsed')).toBe(true);
   });
   test('open details: ▾ and the body, not indented (as in a browser)', () => {
-    const ps = paras('<details open><summary>More</summary><p>shown</p></details>');
+    const ps = paras('<details open><summary>More</summary><p>shown</p></details>', { controls: 'glyph' });
     expect(ps.map(text)).toEqual(['▾ More', 'shown']);
     expect(ps[1].style.leftIndent).toBeUndefined();
   });
   test("details: 'expand' opens a closed element; no summary → 'Details'", () => {
-    expect(paras('<details>body</details>', { details: 'expand' }).map(text)).toEqual(['▾ Details', 'body']);
+    expect(paras('<details>body</details>', { details: 'expand', controls: 'glyph' }).map(text)).toEqual(['▾ Details', 'body']);
   });
   test('dialog: open shown, closed dropped', () => {
     const r = convert('<dialog open>a</dialog><dialog>b</dialog>');
@@ -196,31 +196,31 @@ describe('lists', () => {
     expect(convert('<ol reversed><li>a</li></ol>').warnings.some((w) => w.code === 'ol-reversed-unsupported')).toBe(true);
   });
   test('task list (HTML): checkbox replaces the bullet', () => {
-    const ps = paras('<ul><li><input type="checkbox"> todo</li><li><input type="checkbox" checked> done</li><li>plain</li></ul>');
+    const ps = paras('<ul><li><input type="checkbox"> todo</li><li><input type="checkbox" checked> done</li><li>plain</li></ul>', { controls: 'glyph' });
     expect(ps.map((p) => p.style.listStyle?.bulletChar)).toEqual(['☐', '☑', undefined]);
     expect(ps.map(text)).toEqual(['todo', 'done', 'plain']);
   });
   test('task list (GFM Markdown), tight and loose', () => {
-    const tight = convertMd('- [ ] a\n- [x] b\n').frame.paragraphs;
+    const tight = convertMd('- [ ] a\n- [x] b\n', { controls: 'glyph' }).frame.paragraphs;
     expect(tight.map((p) => p.style.listStyle?.bulletChar)).toEqual(['☐', '☑']);
     expect(tight.map(text)).toEqual(['a', 'b']);
-    const loose = convertMd('- [x] a\n\n- [ ] b\n').frame.paragraphs;
+    const loose = convertMd('- [x] a\n\n- [ ] b\n', { controls: 'glyph' }).frame.paragraphs;
     expect(loose.map((p) => p.style.listStyle?.bulletChar)).toEqual(['☑', '☐']);
   });
   test('a checkbox in an ordered item stays inline', () => {
-    expect(text(one('<ol><li><input type="checkbox" checked> x</li></ol>'))).toBe('☑ x');
+    expect(text(one('<ol><li><input type="checkbox" checked> x</li></ol>', { controls: 'glyph' }))).toBe('☑ x');
   });
 });
 
 describe('form controls → static text', () => {
   test('input types', () => {
-    const p = one('<p><input type="checkbox">|<input type="radio" checked>|<input value="hello">|<input placeholder="ph">|<input type="password" value="abc">|<input type="submit">|<input type="button" value="Go">|<input type="hidden" value="secret"></p>');
+    const p = one('<p><input type="checkbox">|<input type="radio" checked>|<input value="hello">|<input placeholder="ph">|<input type="password" value="abc">|<input type="submit">|<input type="button" value="Go">|<input type="hidden" value="secret"></p>', { controls: 'glyph' });
     expect(text(p)).toBe('☐|◉|hello|ph|•••|[Submit]|[Go]|');
     expect(run(p, 'ph').color).toBe('#757575');
   });
   test('select shows the selected option, textarea its text', () => {
-    expect(text(one('<p><select><option>a</option><option selected>b</option></select></p>'))).toBe('b ▾');
-    expect(text(one('<p><select><option>first</option></select></p>'))).toBe('first ▾');
+    expect(text(one('<p><select><option>a</option><option selected>b</option></select></p>', { controls: 'glyph' }))).toBe('b ▾');
+    expect(text(one('<p><select><option>first</option></select></p>', { controls: 'glyph' }))).toBe('first ▾');
     expect(text(one('<p><textarea>line</textarea></p>'))).toBe('line');
   });
   test('button / label content kept; one warning per control kind', () => {
@@ -358,5 +358,64 @@ describe('table nesting depth', () => {
     const r = convert(deep, T);
     expect(r.warnings.filter((w) => w.code === 'table-depth-exceeded')).toHaveLength(1);
     expect(r.warnings.some((w) => w.code === 'table-render-failed')).toBe(false);
+  });
+});
+
+describe("controls: 'svg' (default) — Chrome-shaped icons as inline boxes", () => {
+  const boxes = (html: string, opts = {}) => {
+    const r = convert(html, opts);
+    return r.frame.paragraphs.flatMap((p) => p.children).filter((c) => c.type === 'inline-box').map((c) => ({ w: c.inlineWidget!, svg: r.inlineBoxes[c.inlineWidget!.id!] }));
+  };
+  test('checkbox: 13 px box + UA margins at 16 px, accent fill and white tick when checked', () => {
+    const [off, on] = boxes('<p><input type="checkbox"> a <input type="checkbox" checked> b</p>');
+    expect(off.w).toMatchObject({ width: 20, height: 17 });
+    expect(off.svg).toContain('stroke="#767676"');
+    expect(on.svg).toContain('fill="#0075ff"');
+    expect(on.svg).toContain('stroke="#ffffff"');
+  });
+  test('sizes scale with the font size', () => {
+    const [b] = boxes('<p style="font-size:32px"><input type="checkbox"></p>');
+    expect(b.w).toMatchObject({ width: 40, height: 34 });
+  });
+  test('radio: ring, plus an accent dot when selected', () => {
+    const [off, on] = boxes('<p><input type="radio"><input type="radio" checked></p>');
+    expect(off.w.width).toBe(21);
+    expect(off.svg.match(/<circle/g)).toHaveLength(1);
+    expect(on.svg.match(/<circle/g)).toHaveLength(2);
+    expect(on.svg).toContain('#0075ff');
+  });
+  test('disabled controls are greyed', () => {
+    const [b] = boxes('<p><input type="checkbox" checked disabled></p>');
+    expect(b.svg).not.toContain('#0075ff');
+  });
+  test('select: option text, then a drawn chevron', () => {
+    const r = convert('<p><select><option selected>Yearly</option></select></p>');
+    const p = r.frame.paragraphs[0];
+    expect(p.children[0].text).toBe('Yearly');
+    expect(p.children[1].type).toBe('inline-box');
+    expect(r.inlineBoxes[p.children[1].inlineWidget!.id!]).toContain('<polyline');
+  });
+  test('details: a drawn triangle (right when closed, down when open) leads the summary', () => {
+    const closed = convert('<details><summary>S</summary>x</details>');
+    const open = convert('<details open><summary>S</summary>x</details>');
+    const tri = (r: typeof closed) => r.inlineBoxes[r.frame.paragraphs[0].children[0].inlineWidget!.id!];
+    expect(text(closed.frame.paragraphs[0])).toBe('￼S');
+    expect(tri(closed)).toContain('<polygon');
+    expect(tri(closed)).not.toEqual(tri(open));
+  });
+  test('task list: checkbox box hangs into the marker zone, no bullet', () => {
+    const r = convertMd('- [x] done\n- [ ] todo\n- plain\n');
+    const [a, b, c] = r.frame.paragraphs;
+    expect(a.style.listStyle?.type).toBe('none');
+    expect(a.children[0].type).toBe('inline-box');
+    expect(a.style.textIndent).toBe(-20);
+    expect(text(a)).toBe('￼done');
+    expect(r.inlineBoxes[a.children[0].inlineWidget!.id!]).toContain('#0075ff');
+    expect(r.inlineBoxes[b.children[0].inlineWidget!.id!]).not.toContain('#0075ff');
+    expect(c.style.listStyle?.type).toBe('bullet');
+    expect(c.style.textIndent).toBeUndefined();
+  });
+  test("controls: 'glyph' keeps the characters", () => {
+    expect(text(one('<p><input type="checkbox" checked><select><option>a</option></select></p>', { controls: 'glyph' }))).toBe('☑a ▾');
   });
 });

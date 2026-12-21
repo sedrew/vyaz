@@ -15,6 +15,7 @@ import { NODE_ELEMENT, NODE_TEXT } from './dom.js';
 import { INLINE_STYLE, isInline, BLOCK_TEXT, BLOCK_CONTAINER, PRE_LIKE, TRANSPARENT, LIST, DROPPED } from './tags.js';
 import { resolveImg } from './image.js';
 import { sanitizeSvg } from './svg.js';
+import { checkboxIcon, radioIcon, selectArrowIcon, disclosureIcon, type ControlIcon } from './controls.js';
 import { quoteMarks, legacyFontSize, legacyColor, bidiControls, meterSvg, progressSvg, isCustomElement } from './semantics.js';
 
 type RunStyle = Omit<TextRun, 'type' | 'text' | 'inlineWidget'>;
@@ -221,6 +222,19 @@ function appendInline(
   if (close) buffer.push(mkRun(close, next));
 }
 
+/** The icon's box already holds its trailing margin: drop the whitespace that follows a leading icon. */
+function trimAfterIcon(buffer: TextRun[]): void {
+  for (let i = 1; i < buffer.length; i++) {
+    buffer[i].text = buffer[i].text.replace(/^[ \t\n]+/, '');
+    if (buffer[i].text !== '') return;
+  }
+}
+
+/** Push a drawn control icon (controls.ts) as an inline box. */
+function pushIcon(prefix: string, icon: ControlIcon, style: RunStyle, buffer: TextRun[], ctx: Ctx): void {
+  pushBox(prefix, icon.width, icon.height, icon.svg, style, buffer, ctx);
+}
+
 /** Push an inline-box run whose SVG fragment is stored under a fresh id. */
 function pushBox(prefix: string, width: number, height: number, svg: string, style: RunStyle, buffer: TextRun[], ctx: Ctx): void {
   const id = `${prefix}-${ctx.idSeq.n++}`;
@@ -318,8 +332,14 @@ function handleReplaced(el: Element, tag: string, style: RunStyle, buffer: TextR
       }
       ctx.col.warnOnce('form-control-static', 'input', 'form controls rendered as static text (their current value / state)');
       const checked = el.hasAttribute?.('checked');
-      if (type === 'checkbox') buffer.push(mkRun(checked ? '☑' : '☐', style));
-      else if (type === 'radio') buffer.push(mkRun(checked ? '◉' : '○', style));
+      const disabled = el.hasAttribute?.('disabled');
+      if (type === 'checkbox') {
+        if (ctx.opts.controls === 'svg') pushIcon('checkbox', checkboxIcon(style.fontSize, checked, disabled), style, buffer, ctx);
+        else buffer.push(mkRun(checked ? '☑' : '☐', style));
+      } else if (type === 'radio') {
+        if (ctx.opts.controls === 'svg') pushIcon('radio', radioIcon(style.fontSize, checked, disabled), style, buffer, ctx);
+        else buffer.push(mkRun(checked ? '◉' : '○', style));
+      }
       else if (type === 'submit' || type === 'reset' || type === 'button') {
         const label = el.hasAttribute?.('value') ? attr('value') : type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '';
         if (label) buffer.push(mkRun(`[${label}]`, style));
@@ -335,7 +355,12 @@ function handleReplaced(el: Element, tag: string, style: RunStyle, buffer: TextR
       const options = Array.from(el.querySelectorAll?.('option') ?? []);
       const chosen = options.find((o) => o.hasAttribute('selected')) ?? options[0];
       const text = collapse(chosen?.textContent ?? '').trim();
-      if (text) buffer.push(mkRun(`${text} ▾`, style));
+      if (text && ctx.opts.controls === 'svg') {
+        buffer.push(mkRun(text, style));
+        pushIcon('select', selectArrowIcon(style.fontSize, style.color), style, buffer, ctx);
+      } else if (text) {
+        buffer.push(mkRun(`${text} ▾`, style));
+      }
       return true;
     }
     case 'textarea': {
@@ -526,19 +551,34 @@ function walkListItem(
     ...(lc.numberFormat ? { numberFormat: lc.numberFormat } : {}),
     ...(lc.bulletChar ? { bulletChar: lc.bulletChar } : {}),
   };
-  // GFM task list: a leading checkbox replaces the bullet (☐ / ☑), as GitHub draws it.
+  // GFM task list: a leading checkbox replaces the bullet, as GitHub draws it.
+  // 'svg': the drawn box hangs into the marker zone (negative first-line
+  // indent), so the item text stays on the list's text column; 'glyph': ☐ / ☑
+  // as the bullet character.
   const box = lc.type === 'bullet' ? leadingCheckbox(li) : undefined;
+  let taskIcon: ControlIcon | undefined;
   if (box) {
     ctx.skip.add(box);
-    listStyle.bulletChar = box.hasAttribute('checked') ? '☑' : '☐';
+    const checked = box.hasAttribute('checked');
+    if (ctx.opts.controls === 'svg') {
+      taskIcon = checkboxIcon(run.fontSize, checked);
+      listStyle.type = 'none';
+    } else {
+      listStyle.bulletChar = checked ? '☑' : '☐';
+    }
   }
-  const liPara: ParagraphStyle = { ...para, listStyle, spaceAfter: Math.round(ctx.opts.baseSize * 0.2) };
+  const liPara: ParagraphStyle = {
+    ...para, listStyle, spaceAfter: Math.round(ctx.opts.baseSize * 0.2),
+    ...(taskIcon ? { textIndent: (para.textIndent ?? 0) - taskIcon.width } : {}),
+  };
   // A `hardBreak: 'paragraph'` continuation line keeps the item's indent but gets no marker.
   const contPara: ParagraphStyle = { ...liPara, listStyle: { ...listStyle, type: 'none' } };
 
   let buffer: TextRun[] = [];
+  if (taskIcon) pushIcon('task', taskIcon, run, buffer, ctx);
   let first = true;
   const flush = () => {
+    if (first && taskIcon) trimAfterIcon(buffer);
     if (emitParagraphs(buffer, first ? liPara : contPara, contPara, ctx)) first = false;
     buffer = [];
   };
@@ -872,9 +912,12 @@ function processChildren(
 function handleDetails(el: Element, para: ParagraphStyle, run: RunStyle, pre: boolean, ctx: Ctx): void {
   const open = el.hasAttribute?.('open') || ctx.opts.details === 'expand';
   const summary = Array.from(el.children).find((c) => c.tagName.toLowerCase() === 'summary');
-  const buffer: TextRun[] = [mkRun(open ? '▾ ' : '▸ ', run)];
+  const buffer: TextRun[] = [];
+  if (ctx.opts.controls === 'svg') pushIcon('disclosure', disclosureIcon(run.fontSize, open, run.color), run, buffer, ctx);
+  else buffer.push(mkRun(open ? '▾ ' : '▸ ', run));
   if (summary) for (const n of Array.from(summary.childNodes)) appendInline(n, run, buffer, pre, ctx);
   else buffer.push(mkRun('Details', run));
+  if (ctx.opts.controls === 'svg') trimAfterIcon(buffer);
   emitParagraphs(buffer, para, para, ctx);
 
   const body = Array.from(el.childNodes).filter((n) => n !== summary);

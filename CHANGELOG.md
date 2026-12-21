@@ -9,6 +9,16 @@ item when it closes or advances one.
 
 ### Added
 
+- **`@vyaz/converters`: form controls and disclosure markers drawn like
+  Chrome's.** Checkboxes, radio buttons, the `<select>` arrow, the
+  `<details>` triangle and GFM task-list checkboxes are now inline-box SVG
+  icons. They follow Chrome's shapes, are sized from the font size (a 13 px
+  box at 16 px) and keep the UA margins to the text. Checked controls use
+  the accent blue, `disabled` ones are greyed. A task-list box hangs into
+  the marker zone, so the item text keeps the list's text column. The
+  default font set has no ☐ ☑ ◉ ▸ ▾, and with them the box ran into the
+  text. New option `controls: 'svg' | 'glyph'` (default `'svg'`); `'glyph'`
+  keeps the characters.
 - **`@vyaz/converters`: the rest of HTML's elements.** Every element of the
   HTML Living Standard now has a mapping. Elements the model can't draw fall
   back to text with a warning instead of disappearing into `dropped[]`.
