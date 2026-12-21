@@ -58,6 +58,13 @@ item when it closes or advances one.
 
 ### Fixed
 
+- **`@vyaz/core`: invisible format characters were measured as missing
+  glyphs.** A bidi control (U+2066–2069, U+202A–202E, U+200E/F), ZWJ / ZWNJ,
+  word joiner, a variation selector or another Unicode default-ignorable code
+  point that the font has no glyph for got the missing-glyph estimate
+  (0.5 em), where a browser paints nothing. Each `<bdi>` / `<bdo>` from the
+  converter widened its line by 1 em. They now measure zero in both the
+  `advance` and `shape` profiles and are not reported as `.notdef`.
 - `@vyaz/converters`: adjacent runs with the same style but different
   `TextRun.data` (two links side by side) were merged. The first `href`
   covered both.

@@ -153,6 +153,27 @@ function _getGlyph(raw: any, codePoint: number): any | null {
   return raw.hasGlyphForCodePoint(codePoint) ? raw.glyphForCodePoint(codePoint) : null;
 }
 
+/**
+ * Unicode `Default_Ignorable_Code_Point` (DerivedCoreProperties), minus U+00AD
+ * (the soft hyphen has its own break-time handling): bidi controls
+ * (U+200E/F, U+202A–E, U+2066–9), ZWSP / ZWJ / ZWNJ, word joiner, variation
+ * selectors, BOM, tags… A browser paints none of them and gives them no
+ * advance, even when the font has no glyph — so neither may the
+ * missing-glyph estimate.
+ *
+ * @internal
+ */
+export function isDefaultIgnorable(cp: number): boolean {
+  if (cp < 0x034f) return false;
+  return cp === 0x034f || cp === 0x061c || (cp >= 0x115f && cp <= 0x1160) ||
+    (cp >= 0x17b4 && cp <= 0x17b5) || (cp >= 0x180b && cp <= 0x180f) ||
+    (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x202a && cp <= 0x202e) ||
+    (cp >= 0x2060 && cp <= 0x206f) || cp === 0x3164 || (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    cp === 0xfeff || cp === 0xffa0 || (cp >= 0xfff0 && cp <= 0xfff8) ||
+    (cp >= 0x1bca0 && cp <= 0x1bca3) || (cp >= 0x1d173 && cp <= 0x1d17a) ||
+    (cp >= 0xe0000 && cp <= 0xe0fff);
+}
+
 // ── Code-point advance memo ────────────────────────────────────────────
 //
 // `hasGlyphForCodePoint` + `glyphForCodePoint(cp).advanceWidth` walks fontkit's
@@ -173,7 +194,8 @@ let _lastAdvancePages: Array<Float64Array | undefined> | null = null;
  * Advance width (font units) of `codePoint` in the raw fontkit font, or `null`
  * when the font does not map it — exactly
  * `raw.hasGlyphForCodePoint(cp) ? raw.glyphForCodePoint(cp).advanceWidth ?? null : null`,
- * memoised.
+ * memoised — except that an unmapped default-ignorable code point
+ * ({@link isDefaultIgnorable}) answers `0`.
  *
  * @internal
  */
@@ -202,7 +224,8 @@ export function codePointAdvance(raw: any, codePoint: number): number | null {
   if (v !== v) {
     // NaN: first lookup
     const adv = raw.hasGlyphForCodePoint(codePoint) ? raw.glyphForCodePoint(codePoint).advanceWidth : null;
-    v = adv == null ? -Infinity : adv;
+    // A default-ignorable code point the font doesn't map is still zero-width, not "missing".
+    v = adv == null ? (isDefaultIgnorable(codePoint) ? 0 : -Infinity) : adv;
     page[slot] = v;
   }
   return v === -Infinity ? null : v;

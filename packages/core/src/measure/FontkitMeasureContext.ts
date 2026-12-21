@@ -24,7 +24,7 @@
  */
 
 import type { FontFace } from './FontEngine.js';
-import { MISSING_GLYPH_FACTOR, opticalSizeInstance, codePointAdvance } from './FontEngine.js';
+import { MISSING_GLYPH_FACTOR, opticalSizeInstance, codePointAdvance, isDefaultIgnorable } from './FontEngine.js';
 import { FontNotFoundError } from './FontNotFoundError.js';
 import { shapedWidthFast } from './ShapeTables.js';
 
@@ -563,6 +563,8 @@ function shapedUnits(raw: any, text: string, noKern: boolean, prof: MeasureProfi
 }
 
 function shapeToUnits(raw: any, text: string, features: Record<string, boolean> | undefined): Units {
+  const stripped = stripUnmappedIgnorables(raw, text);
+  if (stripped) text = stripped.text;
   try {
     // A copy: fontkit writes every feature of its plan into the object it is
     // handed (and `kern: true` when positioning), which would then enable them
@@ -604,6 +606,37 @@ function shapeToUnits(raw: any, text: string, features: Record<string, boolean> 
     // Complex-script shaper threw — fall back to the advance sum.
     return UNSHAPED;
   }
+}
+
+/**
+ * `text` without the default-ignorable code points (bidi controls, ZWJ, …)
+ * that `raw` has no glyph for, and each kept UTF-16 unit's index in `text`;
+ * `null` when there are none. Shaping goes on the stripped text: fontkit
+ * would turn each into a `.notdef` measured at the missing-glyph estimate,
+ * where a browser paints nothing (HarfBuzz skips them). The `.notdef`
+ * glyph's `codePoints` can't tell them apart instead — fontkit caches one
+ * glyph object per id, carrying the code points of its first use.
+ */
+function stripUnmappedIgnorables(raw: any, text: string): { text: string; index: number[] } | null {
+  let first = -1;
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.codePointAt(i)!;
+    if (isDefaultIgnorable(cp) && !raw.hasGlyphForCodePoint(cp)) { first = i; break; }
+    if (cp > 0xffff) i++;
+  }
+  if (first < 0) return null;
+  let out = '';
+  const index: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.codePointAt(i)!;
+    const units = cp > 0xffff ? 2 : 1;
+    if (!(i >= first && isDefaultIgnorable(cp) && !raw.hasGlyphForCodePoint(cp))) {
+      out += text.slice(i, i + units);
+      for (let k = 0; k < units; k++) index.push(i + k);
+    }
+    i += units - 1;
+  }
+  return { text: out, index };
 }
 
 /** An integer that round-trips through Int32 exactly and is not the `.notdef` marker (-0 excluded). */
@@ -706,6 +739,15 @@ export function shapedCharAdvances(
   prof: MeasureProfile = profile,
 ): Float32Array | null {
   if (prof.engine !== 'shape' || !text) return null;
+  const stripped = stripUnmappedIgnorables(raw, text);
+  if (stripped) {
+    // shape without them; they keep a zero advance in their own slots
+    const inner = stripped.text ? shapedCharAdvances(raw, scale, fontSize, stripped.text, prof) : new Float32Array(0);
+    if (!inner) return null;
+    const full = new Float32Array(text.length);
+    for (let j = 0; j < inner.length; j++) full[stripped.index[j]] = inner[j];
+    return full;
+  }
   const q = prof.advanceQuantum ? prof.advanceQuantum : 0;
   const noKern =
     (prof.kernMinSize !== undefined && fontSize < prof.kernMinSize) ||
