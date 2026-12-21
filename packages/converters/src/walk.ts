@@ -6,8 +6,8 @@
  * (possibly derived) paragraph/run style.
  */
 import type { Paragraph, ParagraphStyle, TextRun, TableFrame, TableRow, TableCell, ListStyle, NumberFormat } from '@vyaz/core';
-import { layoutTableFrame } from '@vyaz/core';
-import { renderTableToSVG } from '@vyaz/renderer';
+import { layoutTableFrame, layoutTextFrame } from '@vyaz/core';
+import { renderTableToSVG, renderToSVG } from '@vyaz/renderer';
 import type { ResolvedOptions } from './options.js';
 import { Collector } from './warnings.js';
 import { parseInlineStyle } from './inline-style.js';
@@ -15,7 +15,11 @@ import { NODE_ELEMENT, NODE_TEXT } from './dom.js';
 import { INLINE_STYLE, isInline, BLOCK_TEXT, BLOCK_CONTAINER, PRE_LIKE, TRANSPARENT, LIST, DROPPED } from './tags.js';
 import { resolveImg } from './image.js';
 import { sanitizeSvg } from './svg.js';
-import { quoteMarks, legacyFontSize, legacyColor, bidiControls, meterSvg, progressSvg, isCustomElement } from './semantics.js';
+import {
+  checkboxIcon, radioIcon, disclosureIcon, progressIcon, meterIcon, rangeIcon,
+  textFieldIcon, selectIcon, buttonIcon, textareaIcon, colorIcon, type ControlIcon,
+} from './controls.js';
+import { quoteMarks, legacyFontSize, legacyColor, bidiControls, meterSvg, progressSvg, meterState, progressState, isCustomElement } from './semantics.js';
 
 type RunStyle = Omit<TextRun, 'type' | 'text' | 'inlineWidget'>;
 
@@ -221,8 +225,109 @@ function appendInline(
   if (close) buffer.push(mkRun(close, next));
 }
 
+/** The icon's box already holds its trailing margin: drop the whitespace that follows a leading icon. */
+function trimAfterIcon(buffer: TextRun[]): void {
+  for (let i = 1; i < buffer.length; i++) {
+    buffer[i].text = buffer[i].text.replace(/^[ \t\n]+/, '');
+    if (buffer[i].text !== '') return;
+  }
+}
+
+/** Push a drawn control icon (controls.ts) as an inline box. */
+function pushIcon(prefix: string, icon: ControlIcon, style: RunStyle, buffer: TextRun[], ctx: Ctx): void {
+  pushBox(prefix, icon.width, icon.height, icon.svg, style, buffer, ctx, icon.baseline);
+}
+
+/** First family of a run (a control paints its own `<text>`). */
+function familyOf(style: RunStyle): string {
+  return Array.isArray(style.fontFamily) ? style.fontFamily[0] ?? 'Arial' : style.fontFamily;
+}
+
+function positiveInt(raw: string, dflt: number): number {
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : dflt;
+}
+
+/**
+ * Width of `text` in px, through the engine when the family is registered;
+ * else an estimate (0.55 em per character) — a control must still get a size
+ * when the caller converts before registering fonts.
+ */
+function measureText(text: string, family: string, size: number, ctx: Ctx): number {
+  if (!text) return 0;
+  try {
+    const r = layoutTextFrame({
+      wrap: false,
+      paragraphs: [{
+        style: { alignment: 'left', lineHeight: 1, spaceBefore: 0, spaceAfter: 0 },
+        children: [{ type: 'text', text, fontFamily: family, fontSize: size, fontWeight: 'normal', fontStyle: 'normal', color: '#000000' }],
+      }],
+    }, { mode: ctx.opts.mode, onMissingFont: 'substitute' });
+    if (r.content.width > 0) return r.content.width;
+  } catch {
+    // no font registered at all — fall through to the estimate
+  }
+  return text.length * size * 0.55;
+}
+
+/** Chrome's labels for the input types that are buttons. */
+const BUTTON_LABELS: Record<string, string> = { submit: 'Submit', reset: 'Reset', button: '' };
+
+/** Format hints Chrome shows in an empty date / time field (en-US). */
+const DATE_HINTS: Record<string, { hint: string; icon: 'calendar' | 'clock'; size: number }> = {
+  date: { hint: 'mm/dd/yyyy', icon: 'calendar', size: 15 },
+  'datetime-local': { hint: 'mm/dd/yyyy, --:-- --', icon: 'calendar', size: 25 },
+  month: { hint: '--------- ----', icon: 'calendar', size: 18 },
+  week: { hint: 'Week --, ----', icon: 'calendar', size: 17 },
+  time: { hint: '--:-- --', icon: 'clock', size: 12 },
+};
+
+/** `controls: 'svg'` — every `<input>` type other than checkbox / radio / hidden / image. */
+function drawInput(el: Element, type: string, style: RunStyle, buffer: TextRun[], ctx: Ctx): void {
+  const attr = (n: string) => el.getAttribute?.(n) ?? '';
+  const disabled = el.hasAttribute?.('disabled');
+  const fam = familyOf(style);
+  const measure = (t: string, f: string, z: number) => measureText(t, f, z, ctx);
+  if (type in BUTTON_LABELS) {
+    const label = el.hasAttribute?.('value') ? attr('value') : BUTTON_LABELS[type];
+    pushIcon('button', buttonIcon(style.fontSize, label, fam, measure, disabled), style, buffer, ctx);
+    return;
+  }
+  if (type === 'range') {
+    const minRaw = Number.parseFloat(attr('min'));
+    const min = Number.isFinite(minRaw) ? minRaw : 0;
+    const maxRaw = Number.parseFloat(attr('max'));
+    const max = Number.isFinite(maxRaw) ? maxRaw : 100;
+    const vRaw = Number.parseFloat(attr('value'));
+    const v = Number.isFinite(vRaw) ? vRaw : (min + max) / 2;
+    pushIcon('range', rangeIcon(style.fontSize, max > min ? (v - min) / (max - min) : 0, disabled), style, buffer, ctx);
+    return;
+  }
+  if (type === 'color') {
+    pushIcon('color', colorIcon(style.fontSize, attr('value') || '#000000'), style, buffer, ctx);
+    return;
+  }
+  if (type === 'file') {
+    // Chrome: a "Choose File" button, then the file-name label.
+    pushIcon('button', buttonIcon(style.fontSize, 'Choose File', fam, measure, disabled), style, buffer, ctx);
+    buffer.push(mkRun(' No file chosen', { ...style, fontSize: (40 / 3) * (style.fontSize / 16) }));
+    return;
+  }
+  const value = attr('value');
+  const h = DATE_HINTS[type];
+  const size = positiveInt(attr('size'), h?.size ?? 20);
+  if (h) {
+    pushIcon('input', textFieldIcon(style.fontSize, { text: value || h.hint, size, family: fam, disabled, icon: h.icon }), style, buffer, ctx);
+    return;
+  }
+  const shown = type === 'password' ? '•'.repeat(value.length) : value;
+  const ph = !shown && !!attr('placeholder');
+  pushIcon('input', textFieldIcon(style.fontSize, { text: shown || attr('placeholder'), placeholder: ph, size, family: fam, disabled }), style, buffer, ctx);
+}
+
+
 /** Push an inline-box run whose SVG fragment is stored under a fresh id. */
-function pushBox(prefix: string, width: number, height: number, svg: string, style: RunStyle, buffer: TextRun[], ctx: Ctx): void {
+function pushBox(prefix: string, width: number, height: number, svg: string, style: RunStyle, buffer: TextRun[], ctx: Ctx, baselineOffset?: number): void {
   const id = `${prefix}-${ctx.idSeq.n++}`;
   ctx.inlineBoxes[id] = svg;
   buffer.push({
@@ -233,7 +338,7 @@ function pushBox(prefix: string, width: number, height: number, svg: string, sty
     fontWeight: 'normal',
     fontStyle: 'normal',
     color: style.color,
-    inlineWidget: { width, height, id },
+    inlineWidget: { width, height, id, ...(baselineOffset ? { baselineOffset } : {}) },
   });
 }
 
@@ -318,9 +423,16 @@ function handleReplaced(el: Element, tag: string, style: RunStyle, buffer: TextR
       }
       ctx.col.warnOnce('form-control-static', 'input', 'form controls rendered as static text (their current value / state)');
       const checked = el.hasAttribute?.('checked');
-      if (type === 'checkbox') buffer.push(mkRun(checked ? '☑' : '☐', style));
-      else if (type === 'radio') buffer.push(mkRun(checked ? '◉' : '○', style));
-      else if (type === 'submit' || type === 'reset' || type === 'button') {
+      const disabled = el.hasAttribute?.('disabled');
+      if (type === 'checkbox') {
+        if (ctx.opts.controls === 'svg') pushIcon('checkbox', checkboxIcon(style.fontSize, checked, disabled), style, buffer, ctx);
+        else buffer.push(mkRun(checked ? '☑' : '☐', style));
+      } else if (type === 'radio') {
+        if (ctx.opts.controls === 'svg') pushIcon('radio', radioIcon(style.fontSize, checked, disabled), style, buffer, ctx);
+        else buffer.push(mkRun(checked ? '◉' : '○', style));
+      } else if (ctx.opts.controls === 'svg') {
+        drawInput(el, type, style, buffer, ctx);
+      } else if (type === 'submit' || type === 'reset' || type === 'button') {
         const label = el.hasAttribute?.('value') ? attr('value') : type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '';
         if (label) buffer.push(mkRun(`[${label}]`, style));
       } else if (attr('value')) {
@@ -335,18 +447,46 @@ function handleReplaced(el: Element, tag: string, style: RunStyle, buffer: TextR
       const options = Array.from(el.querySelectorAll?.('option') ?? []);
       const chosen = options.find((o) => o.hasAttribute('selected')) ?? options[0];
       const text = collapse(chosen?.textContent ?? '').trim();
-      if (text) buffer.push(mkRun(`${text} ▾`, style));
+      if (ctx.opts.controls === 'svg') {
+        const fam = familyOf(style);
+        const fs = (40 / 3) * (style.fontSize / 16);
+        const widest = Math.max(0, ...options.map((o) => measureText(collapse(o.textContent ?? '').trim(), fam, fs, ctx)));
+        pushIcon('select', selectIcon(style.fontSize, text, widest, fam, (t, f, z) => measureText(t, f, z, ctx), el.hasAttribute?.('disabled')), style, buffer, ctx);
+      } else if (text) {
+        buffer.push(mkRun(`${text} ▾`, style));
+      }
       return true;
     }
     case 'textarea': {
       ctx.col.warnOnce('form-control-static', 'textarea', 'form controls rendered as static text (their current value / state)');
       const value = el.textContent ?? '';
-      if (value) buffer.push(mkRun(value, style));
+      if (ctx.opts.controls === 'svg') {
+        const rows = positiveInt(attr('rows'), 2);
+        const cols = positiveInt(attr('cols'), 20);
+        const ph = !value && !!attr('placeholder');
+        pushIcon('textarea', textareaIcon(style.fontSize, value || attr('placeholder'), ph, rows, cols, ctx.opts.monospaceFamily), style, buffer, ctx);
+      } else if (value) buffer.push(mkRun(value, style));
       else if (attr('placeholder')) buffer.push(mkRun(attr('placeholder'), { ...style, color: '#757575' }));
+      return true;
+    }
+    case 'button': {
+      if (ctx.opts.controls !== 'svg') return false; // 'glyph': the button's content as plain inline text
+      ctx.col.warnOnce('form-control-static', 'button', 'form controls rendered as static text (their current value / state)');
+      const fam = familyOf(style);
+      pushIcon('button', buttonIcon(style.fontSize, collapse(el.textContent ?? '').trim(), fam, (t, f, z) => measureText(t, f, z, ctx), el.hasAttribute?.('disabled')), style, buffer, ctx);
       return true;
     }
     case 'meter':
     case 'progress': {
+      if (ctx.opts.controls === 'svg') {
+        if (tag === 'meter') {
+          const m = meterState(el);
+          pushIcon('meter', meterIcon(style.fontSize, m.frac, m.region), style, buffer, ctx);
+        } else {
+          pushIcon('progress', progressIcon(style.fontSize, progressState(el)), style, buffer, ctx);
+        }
+        return true;
+      }
       const b = tag === 'meter' ? meterSvg(el, style.fontSize) : progressSvg(el, style.fontSize);
       pushBox(tag, b.width, b.height, b.svg, style, buffer, ctx);
       return true;
@@ -526,19 +666,34 @@ function walkListItem(
     ...(lc.numberFormat ? { numberFormat: lc.numberFormat } : {}),
     ...(lc.bulletChar ? { bulletChar: lc.bulletChar } : {}),
   };
-  // GFM task list: a leading checkbox replaces the bullet (☐ / ☑), as GitHub draws it.
+  // GFM task list: a leading checkbox replaces the bullet, as GitHub draws it.
+  // 'svg': the drawn box hangs into the marker zone (negative first-line
+  // indent), so the item text stays on the list's text column; 'glyph': ☐ / ☑
+  // as the bullet character.
   const box = lc.type === 'bullet' ? leadingCheckbox(li) : undefined;
+  let taskIcon: ControlIcon | undefined;
   if (box) {
     ctx.skip.add(box);
-    listStyle.bulletChar = box.hasAttribute('checked') ? '☑' : '☐';
+    const checked = box.hasAttribute('checked');
+    if (ctx.opts.controls === 'svg') {
+      taskIcon = checkboxIcon(run.fontSize, checked);
+      listStyle.type = 'none';
+    } else {
+      listStyle.bulletChar = checked ? '☑' : '☐';
+    }
   }
-  const liPara: ParagraphStyle = { ...para, listStyle, spaceAfter: Math.round(ctx.opts.baseSize * 0.2) };
+  const liPara: ParagraphStyle = {
+    ...para, listStyle, spaceAfter: Math.round(ctx.opts.baseSize * 0.2),
+    ...(taskIcon ? { textIndent: (para.textIndent ?? 0) - taskIcon.width } : {}),
+  };
   // A `hardBreak: 'paragraph'` continuation line keeps the item's indent but gets no marker.
   const contPara: ParagraphStyle = { ...liPara, listStyle: { ...listStyle, type: 'none' } };
 
   let buffer: TextRun[] = [];
+  if (taskIcon) pushIcon('task', taskIcon, run, buffer, ctx);
   let first = true;
   const flush = () => {
+    if (first && taskIcon) trimAfterIcon(buffer);
     if (emitParagraphs(buffer, first ? liPara : contPara, contPara, ctx)) first = false;
     buffer = [];
   };
@@ -702,6 +857,82 @@ function flattenTable(tableEl: Element, para: ParagraphStyle, run: RunStyle, ctx
   }
 }
 
+/**
+ * `controls: 'svg'` — `<fieldset>` drawn as Chrome does: a 2 px groove
+ * border around the content (padding 0.35em 0.75em 0.625em, margin 0 2px),
+ * the `<legend>` sitting in a gap of the top border, its vertical middle on
+ * the border. Content and legend are laid out and rendered here (like a
+ * `<table>`) and the whole fieldset becomes one inline-box paragraph.
+ * When it can't be laid out (no font registered) it falls back to the
+ * indented-paragraph form with a `fieldset-render-failed` warning.
+ */
+function handleFieldset(el: Element, para: ParagraphStyle, run: RunStyle, ctx: Ctx): void {
+  const fs = run.fontSize;
+  const m = 2 * (fs / 16), bw = 2 * (fs / 16);
+  const padX = 0.75 * fs, padT = 0.35 * fs, padB = 0.625 * fs;
+  const legendEl = Array.from(el.children).find((c) => c.tagName.toLowerCase() === 'legend');
+  const holder = { childNodes: Array.from(el.childNodes).filter((n) => n !== legendEl) } as unknown as Element;
+  const out: Paragraph[] = [];
+  processChildren(holder, baseParaStyle(), run, false, { ...ctx, out });
+  const paragraphs = trimParagraphs(out);
+  const legendRuns: TextRun[] = [];
+  if (legendEl) for (const n of Array.from(legendEl.childNodes)) appendInline(n, run, legendRuns, false, ctx);
+  const legendParas = hasContent(legendRuns) ? trimParagraphs([{ style: baseParaStyle(), children: mergeAdjacent(legendRuns) }]) : [];
+
+  const frameW = ctx.opts.width;
+  const innerW = frameW !== undefined ? Math.max(1, frameW - 2 * (m + bw + padX)) : undefined;
+  let svgContent = '', svgLegend = '', contentW: number, contentH: number, lw = 0, lh = 0;
+  try {
+    const layoutOpts = { mode: ctx.opts.mode, onMissingFont: 'substitute' as const };
+    const content = layoutTextFrame({ ...(innerW !== undefined ? { width: innerW } : {}), wrap: innerW !== undefined, paragraphs }, layoutOpts);
+    contentW = innerW ?? content.content.width;
+    contentH = content.content.height;
+    if (paragraphs.length) svgContent = renderToSVG(content, { preset: 'browser', sizing: 'frame', width: contentW, height: contentH, inlineBoxes: ctx.inlineBoxes });
+    if (legendParas.length) {
+      const legend = layoutTextFrame({ wrap: false, paragraphs: legendParas }, layoutOpts);
+      lw = legend.content.width;
+      lh = legend.content.height;
+      svgLegend = renderToSVG(legend, { preset: 'browser', sizing: 'frame', width: lw, height: lh, inlineBoxes: ctx.inlineBoxes });
+    }
+  } catch (e) {
+    // No font to lay out with: the indented-paragraph form, from the paragraphs already converted.
+    ctx.col.warn('fieldset-render-failed', 'fieldset', `layout/render failed, drawn as indented paragraphs: ${String((e as Error)?.message ?? e)}`);
+    const p2 = containerPara('fieldset', el, para, ctx.opts);
+    const add = (q: Paragraph) => ctx.out.push({ ...q, style: { ...q.style, leftIndent: (q.style.leftIndent ?? 0) + (p2.leftIndent ?? 0), leftRule: p2.leftRule } });
+    for (const q of legendParas) add({ ...q, children: q.children.map((r) => ({ ...r, fontWeight: 'bold' as const })) });
+    for (const q of paragraphs) add(q);
+    return;
+  }
+
+  const width = contentW + 2 * (m + bw + padX);
+  const top = lh ? lh / 2 - bw / 2 : 0; // the border's top edge
+  const contentY = lh ? lh + padT : bw + padT;
+  const height = contentY + contentH + padB + bw;
+  const x0 = m, x1 = width - m, y0 = top, y1 = height;
+  // Gap for the legend: its box starts at border + padding, with 2 px padding each side.
+  const gx0 = m + bw + padX - 2 * (fs / 16), gx1 = gx0 + lw + 4 * (fs / 16);
+  const f = (n: number) => String(Math.round(n * 100) / 100);
+  const edge = (inset: number, color: string) => {
+    const a = x0 + inset, b = x1 - inset, c = y0 + inset, d = y1 - inset;
+    const top = lw ? `M${f(gx0)},${f(c)}H${f(a)}V${f(d)}H${f(b)}V${f(c)}H${f(gx1)}` : `M${f(a)},${f(c)}H${f(b)}V${f(d)}H${f(a)}Z`;
+    return `<path d="${top}" fill="none" stroke="${color}" stroke-width="${f(fs / 16)}"/>`;
+  };
+  let svg = edge(0.5 * (fs / 16), '#9b9b9b') + edge(1.5 * (fs / 16), '#efefef');
+  if (svgLegend) svg += `<g transform="translate(${f(gx0 + 2 * (fs / 16))} 0)">${svgLegend}</g>`;
+  if (svgContent) svg += `<g transform="translate(${f(m + bw + padX)} ${f(contentY)})">${svgContent}</g>`;
+
+  const id = `fieldset-${ctx.idSeq.n++}`;
+  ctx.inlineBoxes[id] = svg;
+  ctx.out.push({
+    style: { ...para },
+    children: [{
+      type: 'inline-box', text: '￼',
+      fontFamily: run.fontFamily, fontSize: run.fontSize, fontWeight: 'normal', fontStyle: 'normal', color: '#000000',
+      inlineWidget: { width, height, id },
+    }],
+  });
+}
+
 /** `<table>` → laid out, rendered to SVG, and pushed as one inline-box paragraph. */
 function handleTable(tableEl: Element, para: ParagraphStyle, run: RunStyle, ctx: Ctx): void {
   if (ctx.tableDepth + 1 > ctx.opts.maxTableDepth) {
@@ -826,6 +1057,7 @@ function processChildren(
     }
     if (BLOCK_CONTAINER.has(tag)) {
       flush();
+      if (tag === 'fieldset' && ctx.opts.controls === 'svg') { handleFieldset(child, para, run, ctx); continue; }
       processChildren(child, containerPara(tag, child, para, ctx.opts), run, pre, ctx);
       continue;
     }
@@ -872,9 +1104,12 @@ function processChildren(
 function handleDetails(el: Element, para: ParagraphStyle, run: RunStyle, pre: boolean, ctx: Ctx): void {
   const open = el.hasAttribute?.('open') || ctx.opts.details === 'expand';
   const summary = Array.from(el.children).find((c) => c.tagName.toLowerCase() === 'summary');
-  const buffer: TextRun[] = [mkRun(open ? '▾ ' : '▸ ', run)];
+  const buffer: TextRun[] = [];
+  if (ctx.opts.controls === 'svg') pushIcon('disclosure', disclosureIcon(run.fontSize, open, run.color), run, buffer, ctx);
+  else buffer.push(mkRun(open ? '▾ ' : '▸ ', run));
   if (summary) for (const n of Array.from(summary.childNodes)) appendInline(n, run, buffer, pre, ctx);
   else buffer.push(mkRun('Details', run));
+  if (ctx.opts.controls === 'svg') trimAfterIcon(buffer);
   emitParagraphs(buffer, para, para, ctx);
 
   const body = Array.from(el.childNodes).filter((n) => n !== summary);

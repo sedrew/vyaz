@@ -81,6 +81,14 @@ export interface HtmlConvertOptions {
    * in `dropped[]`.
    */
   inlineSvg?: 'sanitize' | 'drop';
+  /**
+   * How checkboxes, radio buttons, the `<select>` arrow, the `<details>`
+   * triangle and task-list checkboxes are drawn: `'svg'` (default) — inline
+   * boxes shaped like Chrome's (size relative to the font size, accent blue
+   * when checked, UA margins); `'glyph'` — the characters ☐ ☑ ○ ◉ ▾ ▸ (the
+   * font must have them).
+   */
+  controls?: 'svg' | 'glyph';
 }
 
 export interface ResolvedOptions {
@@ -102,6 +110,7 @@ export interface ResolvedOptions {
   details: 'as-is' | 'expand';
   maxTableDepth: number;
   inlineSvg: 'sanitize' | 'drop';
+  controls: 'svg' | 'glyph';
 }
 
 const DEFAULT_HEADING_SCALE = { h1: 2, h2: 1.5, h3: 1.25, h4: 1.1, h5: 1, h6: 0.9 } as const;
@@ -126,5 +135,6 @@ export function resolveOptions(o: HtmlConvertOptions = {}): ResolvedOptions {
     details: o.details ?? 'as-is',
     maxTableDepth: o.maxTableDepth ?? 8,
     inlineSvg: o.inlineSvg ?? 'sanitize',
+    controls: o.controls ?? 'svg',
   };
 }

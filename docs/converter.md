@@ -31,13 +31,14 @@ the [package README](https://github.com/sedrew/vyaz/tree/main/packages/converter
   `small` / `big` / `mark` / `code`, legacy `font` / `center` / `align`, links
   (`href` kept), `q` with quote marks by `lang`, `abbr` / `time` / `data`
   (values kept as run data), `bdi` / `bdo` / `dir`, `wbr`, `nobr`, ordered and
-  unordered lists (nesting, `type`, `start`, `value`, GFM task lists → ☐ / ☑),
+  unordered lists (nesting, `type`, `start`, `value`, GFM task lists),
   `blockquote`, `pre`, `dl`, `figure`, `fieldset`, `details` / `summary`,
   `table` (`colspan`/`rowspan`, `<caption>`, header shading), inline `style=""`.
 - **Drawn into an SVG box:** `img`, `picture`, inline `svg` (strict
-  sanitizer), `meter`, `progress`, `video` poster, `hr`.
-- **Text fallback, with a warning:** form controls (value, ☐ / ☑, selected
-  option), `audio` / `video` / `object` / `canvas` fallback content,
+  sanitizer), `video` poster, `hr`, and — drawn like Chrome's — every form
+  control (`input` types, `select`, `textarea`, `button`), `meter`,
+  `progress` and `fieldset` / `legend`.
+- **Text fallback, with a warning:** `audio` / `video` / `object` / `canvas` fallback content,
   `iframe` / `embed` as a link placeholder, `ruby` inline, `math` as text.
 - **Dropped** (listed under the result): `script`, `<style>` and class-based
   CSS, `template`, head elements, closed `dialog`, `position` / `flex` /
@@ -64,6 +65,7 @@ take the same options:
 | `details` | `'as-is'` | a closed `<details>` shows only its summary; `'expand'` shows the body |
 | `maxTableDepth` | `8` | a `<table>` nested deeper becomes text rows (`a \| b`) |
 | `inlineSvg` | `'sanitize'` | inline `<svg>` → inline box after a strict allowlist; `'drop'` drops it |
+| `controls` | `'svg'` | form controls (every `input` type, `select`, `textarea`, `button`), `meter` / `progress`, `fieldset` / `legend`, the `details` triangle and task-list boxes: `'svg'` draws them like Chrome; `'glyph'` — text forms (☐ ☑ ○ ◉ ▾ ▸, values, `[Submit]`) |
 | `onUnsupported` | `'drop'` | unknown non-custom tags: `'drop'` \| `'placeholder'` \| `'throw'` |
 | `images` | `'embed'` | `<img>` encoding: `'embed'` \| `'link'` |
 | `resolveStyle(el)` / `resolveImage(el)` | – | your own CSS / image handling |
