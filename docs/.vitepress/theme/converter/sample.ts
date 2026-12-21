@@ -3,8 +3,9 @@
  *
  * A trimmed slice of the html5-test-page (caseyamcl/9260337) — enough tags to
  * show clean conversion, a few `warnings`, a converted `<table>`, an inline
- * `<img>` (the Vyaz mark, as a self-contained `data:` URI), and the `dropped`
- * list (`<video>`, a form control).
+ * `<img>` (the Vyaz mark, as a self-contained `data:` URI), and the text
+ * fallbacks for a `<video>` and a form control. The "All HTML tags" example
+ * (sample-tags.ts) covers the rest.
  */
 import { LOGO_DATA_URI } from './sample-logo';
 
@@ -16,7 +17,7 @@ export const SAMPLE_HTML = `<h1>Typography &amp; HTML to SVG</h1>
 H<sub>2</sub>O with E = mc<sup>2</sup>.</p>
 
 <p>Text can be <ins>inserted</ins> or <del>deleted</del>, and an
-<abbr title="Abbreviation">abbr.</abbr> keeps only its text.</p>
+<abbr title="Abbreviation">abbr.</abbr> keeps its title as run data.</p>
 
 <h2>Lists</h2>
 <ul>
@@ -61,8 +62,9 @@ lone image takes a line to itself:</p>
   </tbody>
 </table>
 
-<h3>Dropped on purpose</h3>
-<p>A video needs playback, a text field needs input — neither survives:</p>
+<h3>Text fallbacks</h3>
+<p>A video needs playback and a text field needs input — they become a link
+placeholder and static text:</p>
 <video src="clip.mp4" controls></video>
 <input type="text" placeholder="name">
 <address>221B Baker Street, London</address>
@@ -111,10 +113,10 @@ function greet(name) {
 | Borders & header shading | done |
 | Raw HTML passthrough | done |
 
-### Dropped on purpose
+### Text fallbacks
 
-A video needs playback, a text field needs input — neither survives, even
-embedded as raw HTML in Markdown:
+A video needs playback and a text field needs input — embedded as raw HTML
+in Markdown, they become a link placeholder and static text:
 
 <video src="clip.mp4" controls></video>
 <input type="text" placeholder="name">

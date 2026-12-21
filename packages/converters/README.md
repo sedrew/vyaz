@@ -68,6 +68,9 @@ following runs drift. Point `monospaceFamily` at a concrete family you control.
 
 ## Coverage
 
+Try it live: [Converter → All HTML tags](https://sedrew.github.io/vyaz/converter?sample=tags)
+(HTML and Markdown versions of every group below).
+
 Every element of the HTML Living Standard maps to one of these. Elements
 whose rendering is not their text (form controls, media, embeds) fall back
 to text with a warning rather than disappearing.
