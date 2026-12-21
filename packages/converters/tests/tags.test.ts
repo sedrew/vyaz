@@ -9,6 +9,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fontMetricsProvider } from '@vyaz/core';
 import { convert, convertMd, text } from './helpers.ts';
+import { convert as convertRaw } from './helpers.ts';
 
 // Tables are laid out during conversion, so their font must be registered.
 beforeAll(async () => {
@@ -221,15 +222,15 @@ describe('form controls → static text', () => {
   test('select shows the selected option, textarea its text', () => {
     expect(text(one('<p><select><option>a</option><option selected>b</option></select></p>', { controls: 'glyph' }))).toBe('b ▾');
     expect(text(one('<p><select><option>first</option></select></p>', { controls: 'glyph' }))).toBe('first ▾');
-    expect(text(one('<p><textarea>line</textarea></p>'))).toBe('line');
+    expect(text(one('<p><textarea>line</textarea></p>', { controls: 'glyph' }))).toBe('line');
   });
   test('button / label content kept; one warning per control kind', () => {
-    const r = convert('<form><label>Name <input value="x"> <input value="y"></label> <button>Send</button></form>');
+    const r = convert('<form><label>Name <input value="x"> <input value="y"></label> <button>Send</button></form>', { controls: 'glyph' });
     expect(text(r.frame.paragraphs[0])).toBe('Name x y Send');
     expect(r.warnings.filter((w) => w.code === 'form-control-static')).toHaveLength(1);
   });
   test('fieldset: legend bold, indented with a left rule', () => {
-    const ps = paras('<fieldset><legend>L</legend><p>body</p></fieldset>');
+    const ps = paras('<fieldset><legend>L</legend><p>body</p></fieldset>', { controls: 'glyph' });
     expect(ps[0].children[0].fontWeight).toBe('bold');
     expect(ps[1].style.leftRule).toBeDefined();
     expect(ps[1].style.leftIndent).toBe(12);
@@ -240,7 +241,8 @@ describe('form controls → static text', () => {
   });
 });
 
-describe('meter / progress → generated bar boxes', () => {
+describe("meter / progress → generated bar boxes (controls: 'glyph')", () => {
+  const convert = (h: string) => convertRaw(h, { controls: 'glyph' });
   test('meter: 5em × 1em box, fill proportional to value', () => {
     const r = convert('<p style="font-size:20px"><meter value="0.5"></meter></p>');
     const box = r.frame.paragraphs[0].children[0];
@@ -388,12 +390,15 @@ describe("controls: 'svg' (default) — Chrome-shaped icons as inline boxes", ()
     const [b] = boxes('<p><input type="checkbox" checked disabled></p>');
     expect(b.svg).not.toContain('#0075ff');
   });
-  test('select: option text, then a drawn chevron', () => {
-    const r = convert('<p><select><option selected>Yearly</option></select></p>');
+  test('select: a bordered box with the chosen option and the chevron inside', () => {
+    const r = convert('<p><select><option>Monthly</option><option selected>Yearly</option></select></p>');
     const p = r.frame.paragraphs[0];
-    expect(p.children[0].text).toBe('Yearly');
-    expect(p.children[1].type).toBe('inline-box');
-    expect(r.inlineBoxes[p.children[1].inlineWidget!.id!]).toContain('<polyline');
+    expect(p.children).toHaveLength(1);
+    const svg = r.inlineBoxes[p.children[0].inlineWidget!.id!];
+    expect(svg).toContain('>Yearly</text>');
+    expect(svg).toContain('<polyline');
+    expect(svg).toContain('stroke="#767676"');
+    expect(p.children[0].inlineWidget).toMatchObject({ height: 19, baselineOffset: 5 });
   });
   test('details: a drawn triangle (right when closed, down when open) leads the summary', () => {
     const closed = convert('<details><summary>S</summary>x</details>');
@@ -417,5 +422,86 @@ describe("controls: 'svg' (default) — Chrome-shaped icons as inline boxes", ()
   });
   test("controls: 'glyph' keeps the characters", () => {
     expect(text(one('<p><input type="checkbox" checked><select><option>a</option></select></p>', { controls: 'glyph' }))).toBe('☑a ▾');
+  });
+});
+
+describe("controls: 'svg' — the remaining widgets", () => {
+  const first = (html: string, opts = {}) => {
+    const r = convert(html, opts);
+    const c = r.frame.paragraphs[0].children.find((x) => x.type === 'inline-box')!;
+    return { w: c.inlineWidget!, svg: r.inlineBoxes[c.inlineWidget!.id!], r };
+  };
+  test('progress: 10em × 1em, 0.5em pill track, accent fill, 0.2em below the baseline', () => {
+    const { w, svg } = first('<p><progress value="70" max="100"></progress></p>');
+    expect(w).toMatchObject({ width: 160, height: 16, baselineOffset: 3.2 });
+    expect(svg).toContain('fill="#efefef" stroke="#b2b2b2"');
+    expect(svg).toContain('fill="#0075ff"');
+    expect(svg).toContain('H112'); // fill ends at 70 % of 160
+  });
+  test('indeterminate progress: a frozen accent segment, not an empty track', () => {
+    const { svg } = first('<p><progress></progress></p>');
+    expect(svg).toContain('fill="#0075ff"');
+    expect(svg).toContain('x="102.4"'); // 64 % of the track
+  });
+  test('meter: 5em, #cacaca border, Chrome colours per region', () => {
+    const svg = (h: string) => first(h).svg;
+    const ok = first('<p><meter value="0.35"></meter></p>');
+    expect(ok.w).toMatchObject({ width: 80, height: 16 });
+    expect(ok.svg).toContain('stroke="#cacaca"');
+    expect(ok.svg).toContain('#107c10');
+    expect(svg('<p><meter min="0" max="100" low="30" high="70" optimum="80" value="55"></meter></p>')).toContain('#ffb900');
+    expect(svg('<p><meter min="0" max="100" low="30" high="70" optimum="80" value="12"></meter></p>')).toContain('#d83b01');
+  });
+  test('text input: 7px × size + 13px wide, 21px tall, value inside, placeholder grey, password masked', () => {
+    const t = first('<p><input value="Ada"></p>');
+    expect(t.w).toMatchObject({ width: 153, height: 21, baselineOffset: 6 });
+    expect(t.svg).toContain('>Ada</text>');
+    expect(first('<p><input size="5"></p>').w.width).toBe(48);
+    expect(first('<p><input placeholder="name"></p>').svg).toContain('fill="#757575"');
+    expect(first('<p><input type="password" value="abc"></p>').svg).toContain('>•••</text>');
+    expect(first('<p><input type="email" value="&lt;x&gt;"></p>').svg).toContain('>&lt;x&gt;</text>');
+  });
+  test('date / time: format hint and a picker icon', () => {
+    expect(first('<p><input type="date"></p>').svg).toContain('mm/dd/yyyy');
+    expect(first('<p><input type="time"></p>').svg).toContain('<circle');
+  });
+  test('textarea: size from rows / cols, text inside, resize grip', () => {
+    const a = first('<p><textarea>Notes</textarea></p>');
+    expect(a.w.height).toBe(36);
+    expect(a.svg).toContain('>Notes</text>');
+    expect(a.svg).toContain('stroke="#666666"');
+    const b = first('<p><textarea rows="4" cols="30"></textarea></p>');
+    expect(b.w.height).toBe(66);
+    expect(b.w.width).toBeGreaterThan(a.w.width);
+  });
+  test('buttons: #efefef face, 1px border, label inside', () => {
+    for (const html of ['<p><button>Cancel</button></p>', '<p><input type="submit" value="Cancel"></p>']) {
+      const b = first(html);
+      expect(b.w).toMatchObject({ height: 21, baselineOffset: 6 });
+      expect(b.svg).toContain('fill="#efefef" stroke="#767676"');
+      expect(b.svg).toContain('>Cancel</text>');
+    }
+    expect(first('<p><input type="reset"></p>').svg).toContain('>Reset</text>');
+  });
+  test('range, color, file', () => {
+    const rg = first('<p><input type="range" value="25"></p>');
+    expect(rg.w).toMatchObject({ width: 133, height: 20 });
+    expect(rg.svg).toContain('<circle');
+    expect(first('<p><input type="color" value="#ff0000"></p>').svg).toContain('fill="#ff0000"');
+    const fl = convert('<p><input type="file"></p>').frame.paragraphs[0];
+    expect(text(fl)).toBe('￼ No file chosen');
+  });
+  test('fieldset: a box with the legend in a gap of the top border', () => {
+    const r = convert('<fieldset><legend>Account</legend><p>body</p></fieldset>', { ...T, width: 300 });
+    expect(r.frame.paragraphs).toHaveLength(1);
+    const box = r.frame.paragraphs[0].children[0];
+    expect(box.inlineWidget!.width).toBe(300);
+    const svg = r.inlineBoxes[box.inlineWidget!.id!];
+    expect(svg).toContain('stroke="#9b9b9b"');
+    expect(svg.match(/<svg/g)!.length).toBe(2); // legend + content
+  });
+  test("controls: 'glyph' keeps the text forms", () => {
+    const p = convert('<p><input value="v"><button>go</button><textarea>t</textarea></p>', { controls: 'glyph' }).frame.paragraphs[0];
+    expect(text(p)).toBe('vgot');
   });
 });

@@ -19,6 +19,28 @@ item when it closes or advances one.
   default font set has no ☐ ☑ ◉ ▸ ▾, and with them the box ran into the
   text. New option `controls: 'svg' | 'glyph'` (default `'svg'`); `'glyph'`
   keeps the characters.
+- **`@vyaz/converters`: every other form widget drawn like Chrome's** (under
+  the same `controls: 'svg'`), with Chrome's sizes at a 16 px font scaled by
+  the run's font size:
+  - Text-like `input`s (text, email, password, number, …) are a bordered
+    field. The width comes from `size` (7 px per character + 13 px), the
+    value sits inside, the placeholder is grey, a password is masked.
+  - Date / time inputs show Chrome's format hint and a calendar or clock
+    icon.
+  - `select` is a bordered box with the chosen option and the chevron
+    inside.
+  - `textarea` is sized by `rows` / `cols`, with its text and a resize grip.
+  - `button` and `input` submit / reset / button / file are a button face
+    with the label inside.
+  - Range, color, `progress` and `meter` follow Chrome too. `progress` is a
+    0.5 em pill with the accent fill, and an indeterminate one is a frozen
+    frame of Chrome's animation, not an empty track. `meter` uses Chrome's
+    `#107c10` / `#ffb900` / `#d83b01`.
+  - `fieldset` gets a groove border with the `legend` in a gap of the top
+    border. It is laid out during conversion like a table. With no font
+    registered it falls back to the indented form
+    (`fieldset-render-failed`).
+  - Not drawn: focus rings, hover states, the number spinner, scrollbars.
 - **`@vyaz/converters`: the rest of HTML's elements.** Every element of the
   HTML Living Standard now has a mapping. Elements the model can't draw fall
   back to text with a warning instead of disappearing into `dropped[]`.

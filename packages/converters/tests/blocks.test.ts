@@ -110,7 +110,7 @@ describe('dropped + warnings', () => {
   // <table> itself converts now — see tables.test.ts.
 
   test('media + form controls fall back to text instead of being dropped', () => {
-    const { frame, dropped } = convert('<video src="x.mp4"></video><input value="v"><button>go</button>');
+    const { frame, dropped } = convert('<video src="x.mp4"></video><input value="v"><button>go</button>', { controls: 'glyph' });
     expect(dropped).toEqual([]);
     expect(text(frame.paragraphs[0])).toBe('[video: x.mp4]vgo');
   });

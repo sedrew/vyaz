@@ -55,7 +55,7 @@ htmlToTextFrame(html, { parse: (h) => parseHTML(`<!doctype html><html><body>${h}
 | `details` | `'as-is'` | closed `<details>` shows only its summary, as a browser does; `'expand'` shows the body |
 | `maxTableDepth` | `8` | a `<table>` nested deeper is flattened to text rows (`table-depth-exceeded`) |
 | `inlineSvg` | `'sanitize'` | inline `<svg>` → sanitized inline box; `'drop'` records it in `dropped[]` |
-| `controls` | `'svg'` | checkboxes, radios, the `select` arrow, the `details` triangle and task-list boxes: `'svg'` draws them like Chrome as inline boxes; `'glyph'` uses ☐ ☑ ○ ◉ ▾ ▸ |
+| `controls` | `'svg'` | form controls, `meter` / `progress`, `fieldset`, the `details` triangle and task-list boxes: `'svg'` draws them like Chrome (see **Form controls** below); `'glyph'` — the text forms (☐ ☑ ○ ◉ ▾ ▸, values, `[Submit]`, plain bars, an indented `fieldset`) |
 
 ### Fonts must line up with the paint target
 
@@ -80,15 +80,15 @@ to text with a warning rather than disappearing.
 |---|---|---|
 | text blocks | `p`, `h1`–`h6`, `blockquote`, `pre`, `address`, `legend`, `figcaption`, `dt`/`dd`, `hr` | paragraph styles (heading scale, indents, left rule, `whiteSpace: 'pre'`) |
 | containers | `div`, `section`, `article`, `nav`, `aside`, `header`, `footer`, `main`, `hgroup`, `search`, `form`, `dl`, `body` | transparent; `align="…"` applies |
-| containers with style | `center` (centred), `figure` (40 px indents), `fieldset` (indent + left rule) | paragraph style of the content |
+| containers with style | `center` (centred), `figure` (40 px indents) | paragraph style of the content |
 | lists | `ul`, `ol`, `menu`, `dir`, `li` | `listStyle` with `level`; `ol start` / `type`, `li value`, `ul type`; GFM task lists → a checkbox in the marker zone |
 | inline style | `strong`/`b`, `em`/`i`/`cite`/`dfn`/`var`, `u`/`ins`, `s`/`strike`/`del`, `sup`, `sub`, `small`, `big`, `mark`, `code`/`kbd`/`samp`/`tt`, `font` (`color`/`face`/`size`), `span` + `style=""` | run style |
 | inline semantics | `a` (`data.href`), `abbr`/`acronym`/`dfn` (`data.title`), `time` (`data.datetime`), `data` (`data.value`), `q` (quotes by `lang`, nested level alternates), `nobr` (no-break spaces), `wbr` (U+200B), `label`, `output`, `button`, `slot`, custom elements | run text / `TextRun.data` |
 | bidi | `bdi`, `bdo`, any `dir="…"` on inline content | Unicode isolates / overrides in the text (the paint target applies them) |
 | ruby | `ruby`, `rb`, `rt`, `rp`, `rtc` | annotation inline after its base, smaller, in parentheses (`ruby-inline`) |
 | disclosure | `details`/`summary`, `dialog` | summary led by a disclosure triangle; closed body hidden (`details-collapsed`); closed `dialog` dropped |
-| form controls | `input`, `select`, `textarea` | checkbox / radio icons, value, grey placeholder, selected option + arrow, `[Submit]` (`form-control-static`); `input type=image` as an image |
-| graphics | `img`, `picture` (its `img`), `svg` (sanitized), `meter`, `progress` (generated bars), `table` | inline boxes |
+| form controls | `input` (every type), `select`, `textarea`, `button`, `fieldset`/`legend` | drawn like Chrome as inline boxes (`form-control-static`); `input type=image` as an image — see **Form controls** |
+| graphics | `img`, `picture` (its `img`), `svg` (sanitized), `meter`, `progress` (drawn like Chrome), `table` | inline boxes |
 | media / embeds | `video` (poster), `audio`, `object` (`image/*` data), `canvas`, `iframe`, `embed`, `frame`, `applet` | poster → fallback content → `[tag: title]` link placeholder (`embed-as-placeholder`) |
 | other | `math` | plain text, annotations skipped (`mathml-as-text`) |
 | preformatted (obsolete) | `listing`, `xmp`, `plaintext` | as `pre` |
@@ -105,13 +105,37 @@ inherit (an outer box wins; `text-decoration: none` clears it). The SVG
 `browser` preset uses it to draw the line the way Chrome does when the
 decorated text mixes sizes.
 
-Checkboxes, radio buttons, the `<select>` arrow, the `<details>` triangle
-and task-list boxes are drawn as inline-box SVG shaped like Chrome's
-controls: sized from the font size (a 13 px box at 16 px), UA margins
-included, accent blue `#0075ff` when checked, greyed when `disabled`.
-`controls: 'glyph'` switches back to the characters ☐ ☑ ○ ◉ ▾ ▸, which the
-font must then have. The quote marks of the languages you convert must be
-in the font either way.
+### Form controls
+
+With `controls: 'svg'` (the default) form controls are inline boxes drawn
+after Chrome's default (light, "Fluent") controls. Sizes are Chrome's at a
+16 px font and scale with the run's font size; text inside a control uses
+the run's family at 0.833 em (Chrome's 13.333 px), and the box sits on the
+baseline where Chrome puts it.
+
+| element | drawn as |
+|---|---|
+| checkbox / radio | 13 px box / circle, UA margins, accent `#0075ff` when checked, grey when `disabled` |
+| text-like `input` (text, email, password, number, search, url, tel…) | 7 px × `size` (default 20) + 13 px wide, 21 px tall, 1 px `#767676` border, value inside (clipped), grey placeholder, password masked |
+| date / datetime-local / month / week / time | a text field with the value or Chrome's en-US format hint and a calendar / clock icon |
+| `select` | 19 px bordered box as wide as the widest option, the chosen option and Chrome's chevron inside |
+| `textarea` | `cols` × 0.6 em + 22 px by `rows` × 15 px + 6 px, text inside (wrapped at `cols`, clipped), resize grip |
+| `button`, `input` submit / reset / button / file | `#efefef` face, 1 px border, 3 px corners, label inside; file adds "No file chosen" |
+| range | 129 × 16 px track filled to a 15 px accent thumb |
+| color | 50 × 27 px button with the colour swatch |
+| `progress` | 10 em × 1 em, a 0.5 em pill track (`#efefef`, `#b2b2b2` border), accent fill; indeterminate = a frozen frame of Chrome's animation (an accent segment at 64–84 %) |
+| `meter` | 5 em × 1 em pill, `#cacaca` border, fill `#107c10` / `#ffb900` / `#d83b01` by the value's region |
+| `fieldset` / `legend` | a 2 px groove border around the content (padding 0.35em 0.75em 0.625em), the legend in a gap of the top border; laid out and rendered during conversion like a `table` (one inline-box paragraph), so it needs a registered font — otherwise the indented form with `fieldset-render-failed` |
+| `details` triangle, task-list box | as Chrome's disclosure marker / a checkbox hanging into the list's marker zone |
+
+Labels are Chrome's en-US ones ("Submit", "Reset", "Choose File", date
+hints). Not drawn: focus rings, hover / pressed states, the `number`
+spinner (Chrome shows it only on hover), an open `select` list, scrollbars.
+
+`controls: 'glyph'` keeps the text forms: ☐ ☑ ○ ◉ ▾ ▸ (the font must have
+them), values and placeholders as text, `[Submit]`, plain bars for `meter`
+/ `progress` and an indented `fieldset` with a left rule. The quote marks of
+the languages you convert must be in the font either way.
 
 ### Inline SVG
 

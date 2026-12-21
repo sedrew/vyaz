@@ -120,6 +120,17 @@ const METER_FILLS = ['#2e7d32', '#f9a825', '#c62828'];
  * low / high / optimum regions.
  */
 export function meterSvg(el: Element, em: number): { width: number; height: number; svg: string } {
+  const { frac, region } = meterState(el);
+  const width = Math.round(em * 5);
+  const height = Math.round(em);
+  return { width, height, svg: bar(width, height, frac, METER_FILLS[region]) };
+}
+
+/**
+ * A `<meter>`'s fill fraction and how far its value region is from the
+ * optimum's (HTML spec: 0 = optimum region, 1 = sub-optimal, 2 = even less good).
+ */
+export function meterState(el: Element): { frac: number; region: 0 | 1 | 2 } {
   const min = num(el, 'min', 0);
   const max = Math.max(min, num(el, 'max', 1));
   const value = clamp(num(el, 'value', 0), min, max);
@@ -127,23 +138,24 @@ export function meterSvg(el: Element, em: number): { width: number; height: numb
   const high = clamp(num(el, 'high', max), low, max);
   const optimum = clamp(num(el, 'optimum', (min + max) / 2), min, max);
   const region = (v: number) => (v < low ? 0 : v > high ? 2 : 1);
-  const dist = Math.abs(region(value) - region(optimum));
-  const width = Math.round(em * 5);
-  const height = Math.round(em);
+  const dist = Math.abs(region(value) - region(optimum)) as 0 | 1 | 2;
   const frac = max > min ? (value - min) / (max - min) : 1;
-  return { width, height, svg: bar(width, height, frac, METER_FILLS[dist]) };
+  return { frac, region: dist };
 }
 
 /**
  * `<progress>` → a 10 em × 1 em bar. No `value` = indeterminate (track only).
  */
 export function progressSvg(el: Element, em: number): { width: number; height: number; svg: string } {
-  const maxRaw = num(el, 'max', 1);
-  const max = maxRaw > 0 ? maxRaw : 1;
-  const hasValue = el.getAttribute?.('value') != null;
-  const value = clamp(num(el, 'value', 0), 0, max);
   const width = Math.round(em * 10);
   const height = Math.round(em);
-  const frac = hasValue ? value / max : undefined;
-  return { width, height, svg: bar(width, height, frac, '#1a73e8') };
+  return { width, height, svg: bar(width, height, progressState(el), '#1a73e8') };
+}
+
+/** A `<progress>`'s fill fraction; `undefined` when it has no `value` (indeterminate). */
+export function progressState(el: Element): number | undefined {
+  const maxRaw = num(el, 'max', 1);
+  const max = maxRaw > 0 ? maxRaw : 1;
+  if (el.getAttribute?.('value') == null) return undefined;
+  return clamp(num(el, 'value', 0), 0, max) / max;
 }
