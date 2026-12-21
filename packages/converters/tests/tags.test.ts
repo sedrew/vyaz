@@ -28,7 +28,7 @@ describe('<q> quote marks by language', () => {
   test('lang from an ancestor', () => {
     expect(text(one('<p lang="ru"><q>а <q>б</q></q></p>'))).toBe('«а „б“»');
     expect(text(one('<p><q lang="de-AT">x</q></p>'))).toBe('„x“');
-    expect(text(one('<p lang="fr"><q>x</q></p>'))).toBe('«\u00A0x\u00A0»');
+    expect(text(one('<p lang="fr"><q>x <q>y</q></q></p>'))).toBe('«x “y”»');
   });
   test('options.lang is the fallback, unknown languages use en', () => {
     expect(text(one('<p><q>x</q></p>', { lang: 'ja' }))).toBe('「x」');
@@ -170,10 +170,10 @@ describe('details / summary / dialog', () => {
     expect(r.frame.paragraphs.map(text)).toEqual(['▸ More']);
     expect(r.warnings.some((w) => w.code === 'details-collapsed')).toBe(true);
   });
-  test('open details: ▾ and an indented body', () => {
+  test('open details: ▾ and the body, not indented (as in a browser)', () => {
     const ps = paras('<details open><summary>More</summary><p>shown</p></details>');
     expect(ps.map(text)).toEqual(['▾ More', 'shown']);
-    expect(ps[1].style.leftIndent).toBe(16);
+    expect(ps[1].style.leftIndent).toBeUndefined();
   });
   test("details: 'expand' opens a closed element; no summary → 'Details'", () => {
     expect(paras('<details>body</details>', { details: 'expand' }).map(text)).toEqual(['▾ Details', 'body']);
@@ -339,6 +339,15 @@ describe('table nesting depth', () => {
     const r = convert(nested, { ...T, maxTableDepth: 1 });
     expect(r.warnings.some((w) => w.code === 'table-depth-exceeded')).toBe(true);
     expect(Object.keys(r.inlineBoxes)).toHaveLength(1);
+  });
+  test("a nested table's box is painted inside the outer table, not a placeholder", () => {
+    const r = convert(nested, T);
+    const ids = Object.keys(r.inlineBoxes);
+    expect(ids).toHaveLength(2);
+    const outer = r.inlineBoxes[r.frame.paragraphs[0].children[0].inlineWidget!.id!];
+    const inner = ids.find((id) => r.inlineBoxes[id] !== outer)!;
+    expect(outer).toContain(r.inlineBoxes[inner]);
+    expect(outer).not.toContain('stroke-dasharray="2,2"');
   });
   test('maxTableDepth: 0 flattens the top-level table', () => {
     const r = convert('<table><tr><td>a</td><th>b</th></tr></table>', { maxTableDepth: 0 });
