@@ -7,6 +7,19 @@ item when it closes or advances one.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
+`@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.8.0 → 0.9.0, the first
+release published from `release.yml` (version tag → npm with provenance and
+JSR, through GitHub OIDC). Peer ranges are now `^0.9.0` — a `^0.8.0` range
+does not include 0.9, so upgrade all three together. The converter passes
+`inlineBoxes` to `renderTableToSVG`, which only 0.9 renderers accept.
+
+Mostly `@vyaz/converters`: every HTML element now has a mapping and form
+controls are drawn like Chrome's. Converter output changes for HTML that
+used those elements (see *Changed*); core and renderer output is unchanged
+except the fixes under *Fixed*.
+
 ### Added
 
 - **`@vyaz/converters`: form controls and disclosure markers drawn like

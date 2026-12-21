@@ -13,6 +13,28 @@ you get back, and what to re-check. Versions are listed newest first; when you
 skip several, read every section in between. The [changelog](https://github.com/sedrew/vyaz/blob/main/CHANGELOG.md)
 has the full detail and the commits.
 
+## 0.8.0 → 0.9.0
+
+Mostly `@vyaz/converters`; core and renderer only gain the fixes below.
+
+- **Peer ranges are `^0.9.0`.** A `^0.8.0` range does not include 0.9, so
+  bump all three packages together. The converter now passes `inlineBoxes`
+  to `renderTableToSVG`, which an 0.8 renderer does not take.
+- **Converter output changes for HTML that used elements it used to drop**
+  (`video` / `audio` / `iframe` / `embed` / `object` / `canvas`, form
+  controls, inline `svg`): they now produce text, boxes or icons. Check
+  `warnings`.
+- **Form controls, `<details>` markers and GFM task-list boxes are drawn as
+  inline-box SVG icons** (new `controls: 'svg'`, the default). Pass
+  `controls: 'glyph'` to keep the ☐ ☑ ▸ ▾ characters.
+- **A closed `<details>` hides its body**, as in a browser
+  (`details-collapsed`); `details: 'expand'` shows it.
+- Invisible format characters (bidi controls, ZWJ / ZWNJ, variation
+  selectors, …) that the font has no glyph for now measure zero instead of
+  0.5 em, so lines containing them get narrower.
+- An image or nested table inside a converted table cell is now painted
+  instead of a grey placeholder.
+
 ## 0.7.2 → 0.8.0
 
 PowerPoint parity for tables and office text; every new option is opt-in.
