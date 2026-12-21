@@ -151,11 +151,12 @@ See `CHANGELOG.md` → Unreleased for details.
 - **Asymmetric table border corner radii** — `TableStyle`/`TableRowStyle`/
   `TableCellStyle` `rx`/`ry` are uniform (all four corners) today; per-corner
   radii are a possible future addition to `BorderStyles`.
-- **`@vyaz/converters` table-nesting depth guard** — `<table>` nested inside a cell
+- ~~**`@vyaz/converters` table-nesting depth guard** — `<table>` nested inside a cell
   already converts (recursively, through the inline-box path), but that path
   has no recursion-depth cap, unlike `@vyaz/core`'s `TableFrame`-in-`TableCell`
   primitive (`TableLayoutOptions._depth`, throws past 50 levels). Low risk in
-  practice, real risk on untrusted/generated HTML.
+  practice, real risk on untrusted/generated HTML.~~ Shipped (Unreleased):
+  `maxTableDepth`, default 8, deeper tables flattened to text rows.
 - **`@vyaz/converters` `data:` image size-sniffing cost** — `sniffDataImageSize`
   (`src/image.ts`, the fallback when an `<img>` has no `width`/`height`) fully
   base64-decodes the entire payload into a `Uint8Array` just to read a header:

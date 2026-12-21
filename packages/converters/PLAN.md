@@ -59,9 +59,13 @@ the global `DOMParser` if present, otherwise `opts.parse(html) => Document`.
 `TableFrame`-in-`TableCell` primitive; this HTML path predates and doesn't use
 it). CSS-driven column/row sizing does not convert.
 
-### ⚠ lossy — converted with a warning
-`dl`/`dt`/`dd` (dt → bold para, dd → indented para), `figure`/`figcaption`,
-`details`/`summary` (flattened, static), nested lists changing type.
+### ⚠ text fallback — converted with a warning
+Form controls → static text (`form-control-static`), `video`/`audio`/`object`/
+`canvas` → poster or fallback content, `iframe`/`embed`/`frame` → `[tag: title]`
+link placeholder (`embed-as-placeholder`), `ruby` inline (`ruby-inline`),
+`math` as plain text (`mathml-as-text`), closed `details` body hidden
+(`details-collapsed`), `ol reversed` counts up. Full tag table: README
+"Coverage".
 
 ### 🖼 drawn into an SVG box
 `img` (shipped): inline-box widget backed by an `<image>` fragment in
@@ -70,16 +74,18 @@ it). CSS-driven column/row sizing does not convert.
 in `resolveImage` to inline the bytes). Size from `width`/`height` attrs, else
 sniffed from a `data:` image (PNG / GIF / JPEG / SVG), else the image is dropped
 and its `alt` kept as text. Unsafe schemes (`javascript:`, non-image `data:`,
-`blob:`) dropped. Still Phase 4: inline `svg` (passthrough), `progress`, `meter`,
-`hr`, colour-swatch `span`.
+`blob:`) dropped. Inline `svg` (shipped, strict allowlist sanitizer — svg.ts),
+`meter`/`progress` (shipped, generated bars), `hr` (`Paragraph.rule`). Still
+open: colour-swatch `span`.
 
 ### ❌ dropped — recorded in `dropped[]`
-`video`/`audio`/`iframe`/`embed`/`object`/`canvas`, form controls,
-`<style>` / class CSS / `position`/`flex`/`grid`/`float`, `:hover`/animation,
-`overline` / decoration style+colour / `text-shadow` / glyph stroke+gradient /
-small-caps (engine ignores — SVG-only pass is a separate ROADMAP item).
+`script`/`style`/`template`/`noscript`/head elements, `datalist`, closed
+`dialog`, empty `canvas`, `<style>` / class CSS / `position`/`flex`/`grid`/`float`,
+`:hover`/animation, `overline` / decoration style+colour / `text-shadow` /
+glyph stroke+gradient / small-caps (engine ignores — SVG-only pass is a
+separate ROADMAP item).
 
-Rough split: ~70% clean (tables included), ~15% drawn, ~15% dropped.
+Rough split: ~75% clean (tables included), ~10% drawn, ~10% text fallback, ~5% dropped (non-content only).
 
 ## Enabling changes in the other packages
 
@@ -96,7 +102,7 @@ Rough split: ~70% clean (tables included), ~15% drawn, ~15% dropped.
 | **1** | inline formatting tags + `style=""` declaration parser |
 | **2** | block tags: `h1`–`h6` (+ heading scale), `blockquote`, `pre`, `address`, `br` |
 | **3** | lists: `ul`/`ol`/`li` (+ `level`), `dl`/`dt`/`dd` |
-| **4** | graphics → SVG box: `img` (+`images` policy, +`resolveImage`, +`data:` size sniff) — shipped; inline `svg`, `progress`, `meter`, `hr` still open. `figure`/`details` already land as lossy paragraphs |
+| **4** | graphics → SVG box: `img` (+`images` policy, +`resolveImage`, +`data:` size sniff), inline `svg` (sanitized), `progress`, `meter`, `hr` — shipped. `figure`/`details` already land as lossy paragraphs |
 | **5** | drop zone: `video`/`iframe`/`canvas`/`style`/… → `dropped[]`; full html5-test-page as a coverage test — `table` was planned as a drop-zone item here but was later built instead (grid layout landed as a separate T0–T5 track once `@vyaz/core`'s `TableFrame` existed — see "table" in Coverage above) |
 | **6** | docs `/converter` page (HTML code/preview tabs → live SVG, prominent Download, Debug toggle off by default); README; release `@vyaz/converters@0.1.0` *(not yet released — still 0.0.0)* |
 | **7** *(separate track)* | ROADMAP "SVG-only text effects" in `@vyaz/renderer` |

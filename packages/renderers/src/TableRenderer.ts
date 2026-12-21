@@ -57,6 +57,13 @@ export interface TableRenderOptions {
    * `false`.
    */
   fragment?: boolean;
+  /**
+   * SVG fragments for inline-box spans in cell text, keyed by
+   * `inlineWidget.id` — forwarded to every cell's `renderToSVG` (see
+   * `SVGRenderOptions.inlineBoxes`). Without it an image or a nested table
+   * that `@vyaz/converters` put in a cell paints as a placeholder rect.
+   */
+  inlineBoxes?: Record<string, string>;
 }
 
 /** Force `overflow: visible` on a `renderToSVG`-produced root `<svg …>` tag (`allowOverflow` cells). */
@@ -147,10 +154,10 @@ function contentWidthOf(cell: TableCellLayoutResult): number {
 }
 
 /** Paint a `before`/`after` decorative slot at its own already-resolved absolute position. */
-function paintSlot(slot: NonNullable<TableCellLayoutResult['before']>, preset: SvgPreset, style: SvgStyle | undefined): string {
+function paintSlot(slot: NonNullable<TableCellLayoutResult['before']>, preset: SvgPreset, style: SvgStyle | undefined, inlineBoxes: Record<string, string> | undefined): string {
   const { content, x, y } = slot;
   if (content.content.width <= 0 || content.content.height <= 0 || content.lines.length === 0) return '';
-  const svg = renderToSVG(content, { preset, style, sizing: 'frame', width: content.content.width, height: content.content.height });
+  const svg = renderToSVG(content, { preset, style, sizing: 'frame', width: content.content.width, height: content.content.height, inlineBoxes });
   return `  <g transform="translate(${fmt(x)} ${fmt(y)})">${svg}</g>\n`;
 }
 
@@ -159,6 +166,7 @@ function paintSlot(slot: NonNullable<TableCellLayoutResult['before']>, preset: S
 export function renderTableToSVG(result: TableLayoutResult, opts: TableRenderOptions = {}): string {
   const preset = opts.preset ?? 'browser';
   const style = opts.style;
+  const inlineBoxes = opts.inlineBoxes;
   const parts: string[] = [];
 
   if (result.bgColor) parts.push(rect(0, 0, result.width, result.height, { fill: result.bgColor }));
@@ -186,25 +194,25 @@ export function renderTableToSVG(result: TableLayoutResult, opts: TableRenderOpt
 
   for (const row of result.rows) {
     for (const cell of row.cells) {
-      if (cell.before) parts.push(paintSlot(cell.before, preset, style));
+      if (cell.before) parts.push(paintSlot(cell.before, preset, style, inlineBoxes));
       const inset = insetOf(cell);
       const originX = cell.x + inset.left + cell.cx;
       const originY = cell.y + inset.top + cell.verticalOffset + cell.cy;
       if (cell.nestedTable) {
         // A cell whose TableCell.content was a TableFrame — render it as a <g>
         // fragment (opts.fragment) so it splices in without a nested <svg>.
-        const nestedSvg = renderTableToSVG(cell.nestedTable, { preset, style, fragment: true });
+        const nestedSvg = renderTableToSVG(cell.nestedTable, { preset, style, fragment: true, inlineBoxes });
         parts.push(`  <g transform="translate(${fmt(originX)} ${fmt(originY)})">${nestedSvg}</g>\n`);
       } else {
         const cw = contentWidthOf(cell);
         const ch = cell.content.content.height;
         if (cw > 0 && ch > 0 && cell.content.lines.length > 0) {
-          let svg = renderToSVG(cell.content, { preset, style, sizing: 'frame', width: cw, height: ch });
+          let svg = renderToSVG(cell.content, { preset, style, sizing: 'frame', width: cw, height: ch, inlineBoxes });
           if (cell.allowOverflow) svg = withOverflowVisible(svg);
           parts.push(`  <g transform="translate(${fmt(originX)} ${fmt(originY)})">${svg}</g>\n`);
         }
       }
-      if (cell.after) parts.push(paintSlot(cell.after, preset, style));
+      if (cell.after) parts.push(paintSlot(cell.after, preset, style, inlineBoxes));
     }
   }
 

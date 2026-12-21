@@ -7,9 +7,10 @@
  */
 import { describe, test, expect, beforeAll } from 'bun:test';
 import { registerUnifont, makeMultiRunParagraph } from '../../core/tests/helpers.ts';
-import { layoutTextFrame } from '@vyaz/core';
+import { layoutTextFrame, layoutTableFrame } from '@vyaz/core';
 import type { TextFrame } from '@vyaz/core';
 import { renderToSVG } from '../src/SVGRenderer.js';
+import { renderTableToSVG } from '../src/TableRenderer.js';
 
 beforeAll(async () => {
   await registerUnifont();
@@ -60,5 +61,19 @@ describe('inline-box rendering', () => {
       const result = layoutTextFrame(frameWithBox('b'), { glyphAdvances: preset === 'glyph' });
       expect(() => renderToSVG(result, { preset, inlineBoxes: { b: '<rect width="40" height="24"/>' } })).not.toThrow();
     }
+  });
+});
+
+describe('inline boxes inside table cells', () => {
+  const table = () => layoutTableFrame({ width: 300, rows: [{ cells: [{ content: frameWithBox('cellImg') }] }] });
+
+  test('renderTableToSVG forwards inlineBoxes to the cell text', () => {
+    const svg = renderTableToSVG(table(), { inlineBoxes: { cellImg: '<rect id="spliced" width="40" height="24"/>' } });
+    expect(svg).toContain('id="spliced"');
+    expect(svg).not.toContain('stroke-dasharray="2,2"');
+  });
+
+  test('without inlineBoxes a cell box is still a placeholder rect', () => {
+    expect(renderTableToSVG(table())).toContain('stroke-dasharray="2,2"');
   });
 });

@@ -38,6 +38,7 @@ export default defineConfig({
         items: [
           { text: 'HTML', link: '/converter?format=html' },
           { text: 'Markdown', link: '/converter?format=markdown' },
+          { text: 'All HTML tags', link: '/converter?sample=tags' },
         ],
       },
       { text: 'API', link: '/api/core' },

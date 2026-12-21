@@ -26,8 +26,18 @@ export class Collector {
   readonly warnings: HtmlWarning[] = [];
   readonly dropped: DroppedNode[] = [];
 
+  private readonly once = new Set<string>();
+
   warn(code: string, tag: string, message: string): void {
     this.warnings.push({ code, tag, message });
+  }
+
+  /** Like {@link warn}, but at most once per `code` + `tag` per conversion. */
+  warnOnce(code: string, tag: string, message: string): void {
+    const key = `${code}\u0000${tag}`;
+    if (this.once.has(key)) return;
+    this.once.add(key);
+    this.warn(code, tag, message);
   }
 
   drop(el: Element, reason: string): void {

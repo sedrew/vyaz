@@ -9,6 +9,13 @@
         class="cv__fmt-btn" :class="{ 'is-active': format === 'markdown' }"
         @click="setFormat('markdown')"
       >Markdown</button>
+      <span class="cv__spacer" />
+      <label class="cv__sample">Example
+        <select :value="sample" @change="setSample(($event.target as HTMLSelectElement).value as SampleId)">
+          <option value="basics">Basics</option>
+          <option value="tags">All HTML tags</option>
+        </select>
+      </label>
     </div>
 
     <section class="cv__pane">
@@ -71,6 +78,7 @@ import { loadPlaygroundFonts, fontBytes, reportFontWarnings } from '../playgroun
 import SvgPreview from '../playground/components/SvgPreview.vue'
 import HtmlInput from './HtmlInput.vue'
 import { SAMPLE_HTML, SAMPLE_MARKDOWN } from './sample'
+import { TAGS_HTML, TAGS_MARKDOWN, TAGS_OPTIONS } from './sample-tags'
 
 const PRESETS = ['browser', 'flat', 'preserve', 'glyph'] as const
 type Preset = (typeof PRESETS)[number]
@@ -80,6 +88,15 @@ const format = ref<'html' | 'markdown'>('html')
 // you pasted into the other one.
 const htmlSource = ref(SAMPLE_HTML)
 const markdownSource = ref(SAMPLE_MARKDOWN)
+
+// Built-in examples. Picking one replaces both sources; `options` are the
+// converter options the example is meant to be seen with.
+const SAMPLES = {
+  basics: { html: SAMPLE_HTML, markdown: SAMPLE_MARKDOWN, options: {} },
+  tags: { html: TAGS_HTML, markdown: TAGS_MARKDOWN, options: TAGS_OPTIONS },
+} as const
+type SampleId = keyof typeof SAMPLES
+const sample = ref<SampleId>('basics')
 const activeSource = computed<string>({
   get: () => (format.value === 'markdown' ? markdownSource.value : htmlSource.value),
   set: (v) => { if (format.value === 'markdown') markdownSource.value = v; else htmlSource.value = v },
@@ -93,6 +110,18 @@ const debug = reactive<Record<string, boolean | number>>({})
 
 // Lets the nav dropdown link straight into a format: /converter?format=markdown.
 // replaceState (not pushState) so toggling the buttons doesn't spam history.
+// /converter?sample=tags opens the "All HTML tags" example.
+function setSample(id: SampleId) {
+  if (!(id in SAMPLES)) return
+  sample.value = id
+  htmlSource.value = SAMPLES[id].html
+  markdownSource.value = SAMPLES[id].markdown
+  const url = new URL(location.href)
+  if (id === 'basics') url.searchParams.delete('sample')
+  else url.searchParams.set('sample', id)
+  history.replaceState(history.state, '', url)
+}
+
 function setFormat(f: 'html' | 'markdown') {
   format.value = f
   const url = new URL(location.href)
@@ -102,7 +131,10 @@ function setFormat(f: 'html' | 'markdown') {
 }
 
 onMounted(async () => {
-  if (new URLSearchParams(location.search).get('format') === 'markdown') format.value = 'markdown'
+  const params = new URLSearchParams(location.search)
+  if (params.get('format') === 'markdown') format.value = 'markdown'
+  const s = params.get('sample')
+  if (s && s in SAMPLES) setSample(s as SampleId)
   try { await loadPlaygroundFonts() } catch (e) { console.warn('[converter] font load failed', e) }
   loading.value = false
 })
@@ -122,6 +154,7 @@ const convertOptions = computed(() => ({
   width: frameWidth.value,
   baseFont: { family: 'Arial', size: 16 },
   monospaceFamily: 'Roboto',
+  ...SAMPLES[sample.value].options,
 }))
 
 const converted = computed(() => {
@@ -228,6 +261,14 @@ const stats = computed(() => {
 .cv__spacer { flex: 1; }
 .cv__w { display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .cv__w input { width: 54px; }
+.cv__sample {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 13px/1 var(--vp-font-family-base, inherit); color: var(--vp-c-text-2);
+}
+.cv__sample select {
+  padding: 5px 8px; border: 1px solid var(--vp-c-divider); border-radius: 8px;
+  background: var(--vp-c-bg); color: var(--vp-c-text-1);
+}
 .cv__preview { flex: 1; min-height: 0; }
 .cv__loading { flex: 1; display: grid; place-items: center; color: var(--vp-c-text-3); }
 
