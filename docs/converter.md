@@ -19,17 +19,23 @@ them on. **Download SVG** saves a self-contained file with fonts inlined.
 <details>
 <summary><strong>Limitations</strong> — this is a formatted-text tool, not a web-page renderer</summary>
 
-About **85%** of the tags in the [html5-test-page](https://gist.github.com/caseyamcl/9260337)
-convert.
+Every element of the HTML Living Standard has a mapping; the full table is in
+the [package README](https://github.com/sedrew/vyaz/tree/main/packages/converters#coverage).
 
 - **Works:** headings, paragraphs, `strong` / `em` / `u` / `s` / `sup` / `sub` /
-  `small` / `mark` / `code`, links (as style — the `href` is not kept), ordered
-  and unordered lists (including nesting), `blockquote`, `pre`, `dl`, `table`
-  (`colspan`/`rowspan`, `<caption>`, header shading), inline `style=""`.
-- **Drawn into an SVG box** *(coming next)*: `img` (as base64), inline `svg`,
-  `progress`, `meter`, `hr`.
-- **Dropped** (listed under the result): `video` / `audio` / `iframe` /
-  `canvas`, form controls, `<style>` and class-based CSS, `position` / `flex` /
+  `small` / `big` / `mark` / `code`, legacy `font` / `center` / `align`, links
+  (`href` kept), `q` with quote marks by `lang`, `abbr` / `time` / `data`
+  (values kept as run data), `bdi` / `bdo` / `dir`, `wbr`, `nobr`, ordered and
+  unordered lists (nesting, `type`, `start`, `value`, GFM task lists → ☐ / ☑),
+  `blockquote`, `pre`, `dl`, `figure`, `fieldset`, `details` / `summary`,
+  `table` (`colspan`/`rowspan`, `<caption>`, header shading), inline `style=""`.
+- **Drawn into an SVG box:** `img`, `picture`, inline `svg` (strict
+  sanitizer), `meter`, `progress`, `video` poster, `hr`.
+- **Text fallback, with a warning:** form controls (value, ☐ / ☑, selected
+  option), `audio` / `video` / `object` / `canvas` fallback content,
+  `iframe` / `embed` as a link placeholder, `ruby` inline, `math` as text.
+- **Dropped** (listed under the result): `script`, `<style>` and class-based
+  CSS, `template`, head elements, closed `dialog`, `position` / `flex` /
   `grid` / `float`.
 
 Everything simplified or removed is reported in the panel beneath the SVG.

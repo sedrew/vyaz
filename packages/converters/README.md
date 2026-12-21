@@ -45,12 +45,16 @@ htmlToTextFrame(html, { parse: (h) => parseHTML(`<!doctype html><html><body>${h}
 | `monospaceFamily` | `'monospace'` | `code` / `kbd` / `samp` / `pre` |
 | `linkColor` | `'#0645ad'` | `<a>` colour (also underlined) |
 | `headingScale` | `{h1:2,h2:1.5,h3:1.25,h4:1.1,h5:1,h6:0.9}` | × `baseFont.size`, + bold + spacing |
-| `hardBreak` | `'newline'` | `<br>` → `\n` in one paragraph (`'paragraph'` = split, not yet implemented) |
+| `hardBreak` | `'newline'` | `<br>` → `\n` in one paragraph; `'paragraph'` ends the paragraph (a list item's continuation gets no marker) |
 | `onUnsupported` | `'drop'` | `'drop'` \| `'placeholder'` \| `'throw'` |
 | `images` | `'embed'` | built-in `<img>` encoding — `'embed'` (self-contained) \| `'link'` (`<image href="src">` verbatim). See **Images** below |
 | `resolveStyle(el)` | – | your own CSS (classes / `<style>`) → `Partial<TextRun>` |
 | `resolveImage(el)` | – | `<img>` takeover, checked before `images` → `{ width, height, svg }`, or `undefined` to fall through |
 | `parse(html)` | – | HTML-string parser when there is no `DOMParser` |
+| `lang` | `'en'` | quote marks for `<q>` when no ancestor has `lang` |
+| `details` | `'as-is'` | closed `<details>` shows only its summary, as a browser does; `'expand'` shows the body |
+| `maxTableDepth` | `8` | a `<table>` nested deeper is flattened to text rows (`table-depth-exceeded`) |
+| `inlineSvg` | `'sanitize'` | inline `<svg>` → sanitized inline box; `'drop'` records it in `dropped[]` |
 
 ### Fonts must line up with the paint target
 
@@ -64,13 +68,31 @@ following runs drift. Point `monospaceFamily` at a concrete family you control.
 
 ## Coverage
 
-**Clean:** `p`, `h1`–`h6`, `blockquote`, `pre`, `address`, `br`, **`img`**, `strong`/`b`,
-`em`/`i`/`cite`/`dfn`/`var`, `ins`/`u`, `del`/`s`, `sup`, `sub`, `small`, `mark`,
-`code`/`kbd`/`samp`, `q`, `abbr`, **`a`** (colour + underline + `href`, kept as
-real data — see below), `span` + inline `style=""` (`color`, `font-*`,
-`text-decoration`, `text-transform`, `letter-spacing`, `background-color`,
-`text-align`, `vertical-align`), **`table`** (`colspan`/`rowspan`,
-`<caption>`, header shading — see below). `div`/`section`/… are transparent.
+Every element of the HTML Living Standard maps to one of these. Elements
+whose rendering is not their text (form controls, media, embeds) fall back
+to text with a warning rather than disappearing.
+
+| group | elements | how |
+|---|---|---|
+| text blocks | `p`, `h1`–`h6`, `blockquote`, `pre`, `address`, `legend`, `figcaption`, `dt`/`dd`, `hr` | paragraph styles (heading scale, indents, left rule, `whiteSpace: 'pre'`) |
+| containers | `div`, `section`, `article`, `nav`, `aside`, `header`, `footer`, `main`, `hgroup`, `search`, `form`, `dl`, `body` | transparent; `align="…"` applies |
+| containers with style | `center` (centred), `figure` (40 px indents), `fieldset` (indent + left rule) | paragraph style of the content |
+| lists | `ul`, `ol`, `menu`, `dir`, `li` | `listStyle` with `level`; `ol start` / `type`, `li value`, `ul type`; GFM task lists → ☐ / ☑ marker |
+| inline style | `strong`/`b`, `em`/`i`/`cite`/`dfn`/`var`, `u`/`ins`, `s`/`strike`/`del`, `sup`, `sub`, `small`, `big`, `mark`, `code`/`kbd`/`samp`/`tt`, `font` (`color`/`face`/`size`), `span` + `style=""` | run style |
+| inline semantics | `a` (`data.href`), `abbr`/`acronym`/`dfn` (`data.title`), `time` (`data.datetime`), `data` (`data.value`), `q` (quotes by `lang`, nested level alternates), `nobr` (no-break spaces), `wbr` (U+200B), `label`, `output`, `button`, `slot`, custom elements | run text / `TextRun.data` |
+| bidi | `bdi`, `bdo`, any `dir="…"` on inline content | Unicode isolates / overrides in the text (the paint target applies them) |
+| ruby | `ruby`, `rb`, `rt`, `rp`, `rtc` | annotation inline after its base, smaller, in parentheses (`ruby-inline`) |
+| disclosure | `details`/`summary`, `dialog` | ▸ / ▾ summary line; closed body hidden (`details-collapsed`); closed `dialog` dropped |
+| form controls | `input`, `select`, `textarea` | static text: ☐ ☑ ○ ◉, value, grey placeholder, selected option + ▾, `[Submit]` (`form-control-static`); `input type=image` as an image |
+| graphics | `img`, `picture` (its `img`), `svg` (sanitized), `meter`, `progress` (generated bars), `table` | inline boxes |
+| media / embeds | `video` (poster), `audio`, `object` (`image/*` data), `canvas`, `iframe`, `embed`, `frame`, `applet` | poster → fallback content → `[tag: title]` link placeholder (`embed-as-placeholder`) |
+| other | `math` | plain text, annotations skipped (`mathml-as-text`) |
+| preformatted (obsolete) | `listing`, `xmp`, `plaintext` | as `pre` |
+| dropped (`dropped[]`) | `script`, `style`, `noscript`, `template`, `head`/`title`/`meta`/`link`/`base`, `datalist`, stray `option`/`source`/`track`/`param`/table parts, `map`/`area`, `frameset`, closed `dialog`, empty `canvas`; unknown non-custom tags per `onUnsupported` | — |
+
+Not mapped: CSS from `<style>`/classes (use `resolveStyle`), `<ol reversed>`
+(counts up, warning), block-level `dir="rtl"` (the model has frame-level
+direction only).
 
 Decorations record their *decorating box*: the element that turns on an
 underline / line-through (`u`, `ins`, `a`, `s`, `del`, `text-decoration`)
@@ -79,9 +101,21 @@ inherit (an outer box wins; `text-decoration: none` clears it). The SVG
 `browser` preset uses it to draw the line the way Chrome does when the
 decorated text mixes sizes.
 
-**Lossy (with a warning):** `dl`/`dt`/`dd`, `figcaption`, `details`/`summary`,
-`a` href with a disallowed scheme (`javascript:`, `data:`, …) dropped, `abbr`
-title (lost).
+Fonts must have the glyphs the converter emits: ☐ ☑ ○ ◉ ▾ ▸ (form
+controls, task lists, `details`) and the quote marks of the languages you
+convert.
+
+### Inline SVG
+
+An inline `<svg>` becomes an inline box after a strict allowlist pass:
+drawing elements (`g`, `path`, `rect`, `circle`, `text`, gradients,
+`clipPath`, `mask`, `marker`, `use`, …) and presentation attributes only.
+Removed, with an `svg-sanitized` warning: `script`, `style`,
+`foreignObject`, animation (`set`/`animate*`), `image`, nested `svg`,
+`on*` handlers, and every reference that is not a same-fragment `#id`
+(`href`, `url(…)`); `<a>` is unwrapped. `id`s are prefixed per box, so two
+SVGs never collide. Size: `width`/`height`, else the `viewBox`, else
+300 × 150.
 
 ### Links
 
@@ -96,10 +130,6 @@ schemes and relative/fragment URLs are carried through; anything else
 (`javascript:`, `data:`, …) is dropped with a `link-href-unsafe` warning —
 this is untrusted input by design, and an SVG `<a href="javascript:…">` is a
 known XSS vector.
-
-**Dropped (recorded in `dropped[]`):** `video`/`audio`/`iframe`/`canvas`, form
-controls, `<style>`/class CSS, and — for now — `svg`/`progress`/`meter`/`hr`
-(arrive in Phase 4 as `inlineBoxes`).
 
 ### Images
 
@@ -128,7 +158,7 @@ into it — same mechanism as `table`.
 `<table>` converts to a `@vyaz/core` `TableFrame` and is laid out + rendered
 to SVG *during* conversion (not deferred like the rest of the document), then
 spliced into the surrounding text flow as an inline-box widget — the same
-mechanism `img` uses (and `svg` will, once Phase 4 finishes). `<thead>`/`<tbody>`/
+mechanism `img` and inline `svg` use. `<thead>`/`<tbody>`/
 `<tfoot>` collapse to rows; `<th>` cells get header shading; `colspan`/
 `rowspan` map to `TableCell.colSpan`/`rowSpan`; `<caption>` becomes a bold
 paragraph above the table. A `<table>` nested inside a cell converts too

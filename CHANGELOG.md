@@ -7,6 +7,61 @@ item when it closes or advances one.
 
 ## [Unreleased]
 
+### Added
+
+- **`@vyaz/converters`: the rest of HTML's elements.** Every element of the
+  HTML Living Standard now has a mapping. Elements the model can't draw fall
+  back to text with a warning instead of disappearing into `dropped[]`.
+  - `q` uses quote marks by language (`lang` attribute, new `options.lang`),
+    and nested quotes alternate. `bdi` / `bdo` / `dir` insert Unicode bidi
+    controls, `wbr` inserts U+200B, `nobr` turns spaces into no-break spaces.
+  - Legacy `font` (`color` / `face` / `size`), `center`, the `align`
+    attribute, `listing` / `xmp` / `plaintext` (as `pre`) and `dir` (as a
+    list) convert.
+  - `abbr` / `acronym` / `dfn` keep their `title`, `time` its `datetime` and
+    `data` its `value` on `TextRun.data`. The `abbr-title-lost` warning is gone.
+  - `figure` is indented and `fieldset` gets an indent and a left rule. `dl`
+    no longer warns. `details` / `summary` get a ▸ / ▾ line: a closed body is
+    hidden as in a browser (`details-collapsed`, `options.details: 'expand'`
+    shows it). An open `dialog` shows, a closed one is dropped.
+  - Lists take `ol type` / `ul type` / `li value`. `ol reversed` warns. In
+    GFM task lists (`- [ ]` / `- [x]`, or HTML checkboxes) the checkbox
+    replaces the bullet with ☐ / ☑.
+  - Form controls become static text (`form-control-static`): checkbox and
+    radio glyphs, values, grey placeholders, the selected option, button
+    labels. `input type=image` converts as an image.
+  - `meter` / `progress` become generated bar inline boxes.
+  - Media and embeds: `video` uses its poster, and `audio` / `video` /
+    `object` / `canvas` use their fallback content. `iframe` / `embed` /
+    `frame` become a `[tag: title]` link placeholder
+    (`embed-as-placeholder`). `picture` uses its `img`, `object` with an
+    `image/*` type converts as an image. `math` becomes plain text, and a
+    custom element converts as a span.
+  - `ruby` annotations are set inline, in smaller type, in parentheses.
+- **`@vyaz/converters`: inline `<svg>`** becomes an inline box after a strict
+  allowlist pass. Scripts, styles, `foreignObject`, animation, images,
+  `on*` handlers and external references are removed (`svg-sanitized`).
+  `id`s are prefixed per box. `options.inlineSvg: 'drop'` restores the old
+  behaviour.
+- **`@vyaz/converters`: `hardBreak: 'paragraph'`** is implemented: `<br>`
+  ends the paragraph, and a list item's continuation line gets no marker.
+- **`@vyaz/converters`: `maxTableDepth`** (default 8). A table nested deeper
+  is flattened to text rows (`table-depth-exceeded`). Closes the ROADMAP
+  item "table-nesting depth guard".
+
+### Changed
+
+- `@vyaz/converters`: elements that used to be dropped now produce output:
+  `video` / `audio` / `iframe` / `embed` / `object` / `canvas`, form controls
+  and inline `svg`. An input that relied on them vanishing will now show
+  placeholder text; check `warnings`.
+
+### Fixed
+
+- `@vyaz/converters`: adjacent runs with the same style but different
+  `TextRun.data` (two links side by side) were merged. The first `href`
+  covered both.
+
 ## [0.8.0] - 2026-12-19
 
 `@vyaz/core`, `@vyaz/renderer`, `@vyaz/converters` 0.7.2 → 0.8.0, published
