@@ -14,6 +14,7 @@ import { parseInlineStyle } from './inline-style.js';
 import { NODE_ELEMENT, NODE_TEXT } from './dom.js';
 import { INLINE_STYLE, isInline, BLOCK_TEXT, BLOCK_CONTAINER, PRE_LIKE, TRANSPARENT, LIST, DROPPED } from './tags.js';
 import { resolveImg } from './image.js';
+import { sanitizeSvg } from './svg.js';
 import { quoteMarks, legacyFontSize, legacyColor, bidiControls, meterSvg, progressSvg, isCustomElement } from './semantics.js';
 
 type RunStyle = Omit<TextRun, 'type' | 'text' | 'inlineWidget'>;
@@ -383,6 +384,22 @@ function handleReplaced(el: Element, tag: string, style: RunStyle, buffer: TextR
     case 'canvas':
       if (!appendFallback(el, style, buffer, pre, ctx)) ctx.col.drop(el, 'script-drawn, no fallback content');
       return true;
+    case 'svg': {
+      if (ctx.opts.inlineSvg === 'drop') {
+        ctx.col.drop(el, "inline svg (inlineSvg: 'drop')");
+        return true;
+      }
+      const id = `svg-${ctx.idSeq.n++}`;
+      const r = sanitizeSvg(el, style.fontSize, id);
+      if (r.removed.length) ctx.col.warn('svg-sanitized', 'svg', `removed from inline svg: ${r.removed.join(', ')}`);
+      ctx.inlineBoxes[id] = r.svg;
+      buffer.push({
+        type: 'inline-box', text: '￼',
+        fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: 'normal', fontStyle: 'normal', color: style.color,
+        inlineWidget: { width: r.width, height: r.height, id },
+      });
+      return true;
+    }
     case 'math': {
       const text = collapse(plainText(el)).trim();
       if (text) {

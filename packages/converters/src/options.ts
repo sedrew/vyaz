@@ -74,6 +74,13 @@ export interface HtmlConvertOptions {
    * to one text paragraph per row (warning `table-depth-exceeded`). Default `8`.
    */
   maxTableDepth?: number;
+  /**
+   * Inline `<svg>`: `'sanitize'` (default) keeps it as an inline box after a
+   * strict allowlist pass (no scripts, styles, event handlers,
+   * `foreignObject`, animation or external references); `'drop'` records it
+   * in `dropped[]`.
+   */
+  inlineSvg?: 'sanitize' | 'drop';
 }
 
 export interface ResolvedOptions {
@@ -94,6 +101,7 @@ export interface ResolvedOptions {
   lang: string;
   details: 'as-is' | 'expand';
   maxTableDepth: number;
+  inlineSvg: 'sanitize' | 'drop';
 }
 
 const DEFAULT_HEADING_SCALE = { h1: 2, h2: 1.5, h3: 1.25, h4: 1.1, h5: 1, h6: 0.9 } as const;
@@ -117,5 +125,6 @@ export function resolveOptions(o: HtmlConvertOptions = {}): ResolvedOptions {
     lang: o.lang ?? 'en',
     details: o.details ?? 'as-is',
     maxTableDepth: o.maxTableDepth ?? 8,
+    inlineSvg: o.inlineSvg ?? 'sanitize',
   };
 }

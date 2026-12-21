@@ -7,8 +7,8 @@
  * inline-box widget); `<hr>` is handled in walk.ts's `processChildren` as a
  * `Paragraph.rule` (a content-less paragraph painted as a horizontal bar —
  * see `Document.ts`'s doc comment on `Paragraph.rule`); the remaining
- * graphics: `<meter>`/`<progress>` become generated bar boxes, `<svg>` is
- * still in DROPPED.
+ * graphics: `<meter>`/`<progress>` become generated bar boxes, an inline
+ * `<svg>` a sanitized box (svg.ts).
  */
 import type { TextRun } from '@vyaz/core';
 
@@ -47,7 +47,7 @@ export const INLINE_SPECIAL: Set<string> = new Set([
   'input', 'select', 'textarea', 'button',
   // replaced / embedded content → poster, fallback content or a link placeholder
   'video', 'audio', 'iframe', 'frame', 'embed', 'object', 'applet', 'canvas',
-  'meter', 'progress', 'math',
+  'meter', 'progress', 'math', 'svg',
 ]);
 
 export function isInline(tag: string): boolean {
@@ -93,7 +93,6 @@ export const DROPPED: Record<string, string> = {
   thead: 'only valid inside <table>', tbody: 'only valid inside <table>', tfoot: 'only valid inside <table>',
   tr: 'only valid inside <table>', th: 'only valid inside <table>', td: 'only valid inside <table>',
   caption: 'only valid inside <table>', colgroup: 'only valid inside <table>', col: 'only valid inside <table>',
-  svg: 'inline svg (Phase 4)',
   option: 'only valid inside <select>', optgroup: 'only valid inside <select>', datalist: 'not rendered',
   script: 'non-content', style: 'CSS not applied', link: 'non-content', meta: 'non-content',
   noscript: 'non-content', template: 'non-content', map: 'non-content', area: 'non-content',
